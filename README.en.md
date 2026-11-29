@@ -4,6 +4,20 @@ Connect UGOS Pro devices to Codex, DeepSeek Harness, Claude Code, and other MCP 
 
 [简体中文](README.md) · [Deployment and upgrades](docs/deployment.md) · [Client setup](docs/clients.md) · [Tools and grants](docs/tools.md) · [Test report](docs/testing.md)
 
+## Install with an agent
+
+Paste the prompt below into Codex, Claude Code, DeepSeek Harness (DSH), WorkBuddy, or another agent that can work on your computer and configure a local stdio MCP server. Replace “current client” with the target client's name if it differs from the agent you are using.
+
+```text
+Install and configure UGREEN NAS MCP for my current client on this computer.
+Use https://github.com/Inupedia/ugreen-nas-mcp
+
+1. Read the repository README and docs/clients.md. Check the local prerequisites, then run npm ci, node scripts/install-unc.js, and npm run verify:unc. If the existing unc is incompatible, use a separate installation directory and set UGREEN_MCP_UNC_BIN.
+2. Add or update a stdio MCP server named ugreen-nas using the current client's configuration format. Use absolute local paths to node and src/main.js and pass the direct argument. Preserve the other MCP entries.
+3. Show me where to set UNC_NAS_URL and UNC_NAS_TOKEN locally. UNC_NAS_URL is the NAS HTTPS address, for example https://192.168.1.10:9443 or https://ug.link/my-nas. I will enter my UGREEN access token in the local configuration.
+4. Verify that the MCP server starts. After I enter the token, call nas_devices to check the NAS connection and nas_ctl_os_identity to test a read-only query. Report installation and connection results separately, including any blocker.
+```
+
 ## Local direct connection
 
 Install Node.js 20.18 or newer, npm, and `tar`. The installer downloads the official UGREEN archive, checks SHA-256, and verifies the CLI contract in an isolated profile.

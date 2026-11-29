@@ -4,6 +4,20 @@
 
 [English README](README.en.md) · [安装与升级](docs/deployment.md) · [客户端接入](docs/clients.md) · [工具与权限](docs/tools.md) · [测试报告](docs/testing.md)
 
+## 复制给 Agent 安装
+
+把下面的提示词发给 Codex、Claude Code、DeepSeek Harness（DSH）、WorkBuddy，或其他能操作本机并配置 stdio MCP 的 Agent。如果 Agent 和你要使用的 MCP 客户端不同，把提示词里的「当前客户端」换成目标客户端名。
+
+```text
+请在这台电脑上为当前客户端安装并配置 UGREEN NAS MCP。
+项目仓库为 https://github.com/Inupedia/ugreen-nas-mcp
+
+1. 读取仓库的 README 和 docs/clients.md，检查本机环境，执行 npm ci、node scripts/install-unc.js 和 npm run verify:unc。若已有的 unc 版本不兼容，请在独立目录安装并设置 UGREEN_MCP_UNC_BIN。
+2. 根据当前客户端的实际配置方式，新增或更新名为 ugreen-nas 的 stdio MCP 服务。使用 node 和 src/main.js 的本机绝对路径，以 direct 模式启动。保留其他 MCP 配置。
+3. 给我指出两个需要在本机填写的字段。UNC_NAS_URL 是 NAS 的 HTTPS 地址，例如 https://192.168.1.10:9443 或 https://ug.link/my-nas，UNC_NAS_TOKEN 是绿联访问令牌。令牌由我在本机配置中填写。
+4. 验证 MCP 能启动。我填好令牌后，用 nas_devices 检查实际连接，再用 nas_ctl_os_identity 做一次只读查询。分别告诉我安装和 NAS 连接是否成功，以及具体卡在哪一步。
+```
+
 ## 本机直连
 
 需要 Node.js 20.18+、npm 和 `tar`。安装器下载绿联官方产物，先校验 SHA-256，再用隔离环境验证 CLI 命令契约。
