@@ -1,0 +1,51 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 4 * * 1'
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm pack --dry-run
+      - if: runner.os == 'Linux'
+        run: |
+          node scripts/install-unc.js "$RUNNER_TEMP/unc"
+          UGREEN_MCP_UNC_BIN="$RUNNER_TEMP/unc/unc" npm run verify:unc
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d
+      - run: docker compose exec -T gateway /usr/local/bin/unc version
+      - run: test "$(curl --retry 8 --retry-connrefused -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3789/api/state)" = 401
+      - if: always()
+        run: docker compose down -v
+  upstream-contract:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/install-unc.js ./vendor-contract --latest

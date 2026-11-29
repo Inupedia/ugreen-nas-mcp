@@ -1,0 +1,61 @@
+import { fileURLToPath } from 'node:url';
+import { z } from 'zod';
+import { Problem } from './settings.js';
+
+export const keyName = 'UGREEN_MCP_KEY';
+const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
+export function mcpUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { /* Validation below. */ }
+  if (!url || url.pathname !== '/mcp' || url.username || url.password || url.search || url.hash
+    || !(url.protocol === 'https:' || url.protocol === 'http:' && loopback.has(url.hostname))) {
+    throw new Problem('invalid_endpoint', 'MCP 地址必须以 /mcp 结尾。远程地址须使用 HTTPS / Use HTTPS for remote MCP.');
+  }
+  return url.href;
+}
+const entryFile = fileURLToPath(new URL('./main.js', import.meta.url));
+export function clientConfig(raw, defaultUrl) {
+  const { client, transport, url } = z.strictObject({
+    client: z.enum(['codex', 'claude', 'deepseek']), transport: z.enum(['stdio', 'http']),
+    url: z.string().max(512).optional(),
+  }).parse(raw);
+  const endpoint = mcpUrl(url || defaultUrl);
+  const args = [entryFile, 'stdio', endpoint];
+  const command = process.execPath;
+  const name = 'ugreen-nas';
+  const local = transport === 'stdio';
+  const envRef = '$' + '{' + keyName + '}';
+  if (client === 'codex') {
+    const lines = local
+      ? ['command = ' + JSON.stringify(command), 'args = ' + JSON.stringify(args), 'env_vars = ["' + keyName + '"]']
+      : ['url = ' + JSON.stringify(endpoint), 'bearer_token_env_var = "' + keyName + '"'];
+    return { filename: 'ugreen-nas.toml', mime: 'text/plain',
+      text: ['[mcp_servers.' + name + ']', ...lines, ''].join('\n') };
+  }
+  if (client === 'claude') {
+    const config = local ? { type: 'stdio', command, args, env: { [keyName]: envRef } }
+      : { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ' + envRef } };
+    return { filename: '.mcp.json', mime: 'application/json',
+      text: JSON.stringify({ mcpServers: { [name]: config } }, null, 2) + '\n' };
+  }
+  const credential = '$' + '{credential:' + keyName + '}';
+  const config = local ? { command, args, env: { [keyName]: credential } }
+    : { url: endpoint, headers: { Authorization: 'Bearer ' + credential } };
+  const patch = [{ insert: [{ id: 'mcp-server-ugreen-nas', name: '@deepseek-ai/dsh-mcp-manager/server',
+    config: { serverName: name, transport: local ? 'stdio' : 'streamable-http', ...config } }] }];
+  return { filename: 'ugreen-nas.cordis.patch.yml', mime: 'application/yaml',
+    text: JSON.stringify(patch, null, 2) + '\n' }; // JSON is valid YAML 1.2.
+}
+
+export const credentials = z.strictObject({
+  host: z.string().trim().max(512).refine(raw => {
+    let url;
+    try { url = new URL(raw); } catch { return false; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
+      || !/^https:\/\/[^\/\\%\s]+(?:\/[A-Za-z0-9_-]+)?\/?$/.test(raw)) return false;
+    if (url.hostname === 'ug.link') return /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname);
+    return url.pathname === '/' && (url.port !== '' || !/^\[|^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)
+      || /:443\/?$/.test(raw));
+  }),
+  token: z.string().min(12).max(8192).regex(/^ugpoa_v1\.[A-Za-z0-9._~+/=-]+$/),
+});
