@@ -15,6 +15,7 @@
     "ugreen-nas-mcp": "src/main.js"
   },
   "files": [
+    "assets/readme",
     "src",
     "docs",
     "scripts",
