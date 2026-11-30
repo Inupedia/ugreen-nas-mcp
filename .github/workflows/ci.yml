@@ -30,7 +30,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d
       - run: docker compose exec -T gateway /usr/local/bin/unc version
-      - run: test "$(curl --retry 8 --retry-connrefused -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:3789/api/state)" = 401
+      - name: Verify gateway rejects unauthenticated requests
+        run: |
+          status=$(curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 \
+            --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3789/api/state)
+          test "$status" = 401
+      - if: failure()
+        run: docker compose logs gateway
       - if: always()
         run: docker compose down -v
   upstream-contract:
