@@ -6,6 +6,8 @@ import { hash, Problem, absent } from './settings.js';
 const requestId = z.uuid();
 const ttl = 5 * 60 * 1000;
 const retention = 30 * 60 * 1000;
+const maxActiveRequests = 256;
+const maxHistory = 256;
 const within = (candidate, root) => candidate === root || candidate.startsWith(root + '/');
 const hasPathPolicy = device => device.useNasAcl === true || device.pathIsolation && device.roots.length > 0;
 const pathAllowed = (device, candidate) => canonicalPath(candidate)
@@ -49,56 +51,61 @@ function searchResults(result, device, args) {
 
 export function createService(store, unc, now = Date.now) {
   const requests = new Map();
+  const history = new Map();
   const busy = new Set();
   let inFlight = 0;
   const getDevice = (client, id) => store.client(client)?.devices.includes(id) ? store.device(id) : undefined;
 
   function getRequest(id) {
-    const item = requests.get(requestId.parse(id));
+    const key = requestId.parse(id);
+    const item = requests.get(key) ?? history.get(key);
     if (!item) throw absent();
     return item;
   }
 
-  function setStatus(item, state, result) {
+  function finishRequest(item, state, result) {
     item.state = state;
     item.result = result;
-    if (state !== 'running') {
-      item.args = undefined;
-      item.preview = undefined;
-      item.completedAt = now();
-    }
+    item.args = undefined;
+    item.preview = undefined;
+    item.completedAt = now();
+    requests.delete(item.id);
+    history.set(item.id, item);
+    if (history.size > maxHistory) history.delete(history.keys().next().value);
   }
 
   function sweep() {
     for (const item of requests.values()) {
-      if (item.state === 'pending' && item.expiresAt <= now()) setStatus(item, 'expired');
-      if (item.completedAt !== undefined && item.completedAt + retention <= now()) requests.delete(item.id);
+      if (item.state === 'pending' && item.expiresAt <= now()) finishRequest(item, 'expired');
+    }
+    for (const item of history.values()) {
+      if (item.completedAt + retention <= now()) history.delete(item.id);
     }
   }
   setInterval(sweep, 30000).unref();
 
   const visibleItem = ({ args, ...item }) => item;
 
-  async function execute(client, device, tool, args, signal, approvalId) {
+  async function withExecutionSlot(operation) {
     if (inFlight >= 8) throw new Problem('busy', '处理中的调用过多 / Too many active calls.', 429);
     inFlight++;
-    try {
-      const output = await unc.run(tool, args, signal);
-      let result = output;
-      if (tool.project === 'search') result = searchResults(output, device, args);
-      if (tool.project === 'tag') {
-        const entries = output.entries ?? [];
-        if (!Array.isArray(entries)) throw new Problem('unexpected_output', '标签筛选返回格式无效 / Unexpected tag result.', 502);
-        result = { success: true, paths: entries.map(entry => entry?.value)
-          .filter(value => pathAllowed(device, value) && within(value, args.path)) };
-      }
-      if (!approvalId && getDevice(client, device.id)?.revision !== device.revision) {
-        throw new Problem('policy_changed', '调用期间访问权限已变更 / Access changed during this call.', 403);
-      }
-      return result;
-    } finally {
-      inFlight--;
+    try { return await operation(); } finally { inFlight--; }
+  }
+
+  async function execute(client, device, tool, args, signal) {
+    const output = await unc.run(tool, args, signal);
+    let result = output;
+    if (tool.project === 'search') result = searchResults(output, device, args);
+    if (tool.project === 'tag') {
+      const entries = output.entries ?? [];
+      if (!Array.isArray(entries)) throw new Problem('unexpected_output', '标签筛选返回格式无效 / Unexpected tag result.', 502);
+      result = { success: true, paths: entries.map(entry => entry?.value)
+        .filter(value => pathAllowed(device, value) && within(value, args.path)) };
     }
+    if (!tool.mutation && !tool.approval && getDevice(client, device.id)?.revision !== device.revision) {
+      throw new Problem('policy_changed', '调用期间访问权限已变更 / Access changed during this call.', 403);
+    }
+    return result;
   }
 
   function unlocked(id) {
@@ -128,10 +135,9 @@ export function createService(store, unc, now = Date.now) {
       const device = getDevice(client, args.device);
       authorize(device, tool, args);
       unlocked(device.id);
-      if (!tool.mutation && !tool.approval) return execute(client, device, tool, args, signal);
+      if (!tool.mutation && !tool.approval) return withExecutionSlot(() => execute(client, device, tool, args, signal));
       sweep();
-      if (requests.size >= 256 || [...requests.values()].filter(item =>
-        item.client === client && ['pending', 'running'].includes(item.state)).length >= 12) {
+      if (requests.size >= maxActiveRequests || [...requests.values()].filter(item => item.client === client).length >= 12) {
         throw new Problem('capacity', '审批队列已满 / Approval queue is full.', 429);
       }
       const preview = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'device').map(([key, value]) => {
@@ -162,32 +168,33 @@ export function createService(store, unc, now = Date.now) {
     },
     queue() {
       sweep();
-      return [...requests.values()].filter(item => ['pending', 'running'].includes(item.state)).map(visibleItem);
+      return [...requests.values()].map(visibleItem);
     },
     async decide(id, approved) {
       sweep();
       const item = getRequest(id);
       if (item.state !== 'pending') throw new Problem('conflict', '审批已结束 / Request is no longer pending.', 409);
       if (!approved) {
-        setStatus(item, 'rejected');
+        finishRequest(item, 'rejected');
         return { state: item.state };
       }
       const tool = catalog.get(item.tool);
       const device = getDevice(item.client, item.device);
       if (device?.revision !== item.revision) {
-        setStatus(item, 'invalidated');
+        finishRequest(item, 'invalidated');
         throw new Problem('conflict', '设备策略或客户端权限已变更，请重新申请 / Policy changed. Submit a new request.', 409);
       }
       authorize(device, tool, item.args);
-      return exclusive(item.device, async () => {
+      return exclusive(item.device, () => withExecutionSlot(async () => {
         item.state = 'running';
         try {
-          setStatus(item, 'completed', await execute(item.client, device, tool, item.args, undefined, id));
+          finishRequest(item, 'completed', await execute(item.client, device, tool, item.args));
         } catch (error) {
-          setStatus(item, 'failed', { code: failure(error).code, message: failure(error).message });
+          const { code, message } = failure(error);
+          finishRequest(item, code === 'outcome_unknown' ? 'unknown' : 'failed', { code, message });
         }
         return { state: item.state };
-      });
+      }));
     },
     saveDevice(raw) {
       unlocked(raw?.id);

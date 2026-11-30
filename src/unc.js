@@ -1,15 +1,20 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { deviceHome, dataDir, privateDirectory, Problem } from './settings.js';
-import { baselineVersion, qualified } from './unc-release.js';
+import { baselineVersion, qualified, receiptPath } from './unc-release.js';
 
 const windows = process.platform === 'win32';
 const executable = windows ? 'unc.exe' : 'unc';
 const maxOutput = 512 * 1024;
 const knownEnv = ['PATH', 'SystemRoot', 'WINDIR', 'SystemDrive', 'TEMP', 'TMP', 'TMPDIR',
   'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
+
+const cliUnavailable = () => new Problem('cli_unavailable', '无法启动官方 unc，请检查安装路径 / Cannot start unc.', 503);
+const unknownOutcome = () => new Problem('outcome_unknown',
+  'CLI 调用超时，无法确认 NAS 端执行结果。请核对后再重试 / CLI timed out. Check the NAS before retrying.', 502);
 
 function binary() {
   const override = process.env.UGREEN_MCP_UNC_BIN;
@@ -27,7 +32,23 @@ function binary() {
     const candidate = path.join(clean, executable);
     if (existsSync(candidate)) return candidate;
   }
-  return executable;
+  throw cliUnavailable();
+}
+
+async function fileSignature(file) {
+  try {
+    const { dev, ino, size, mtimeNs, ctimeNs } = await stat(file, { bigint: true });
+    return [dev, ino, size, mtimeNs, ctimeNs].join(':');
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return '';
+    throw cliUnavailable();
+  }
+}
+
+async function binarySignature(file) {
+  const [executableSignature, receiptSignature] = await Promise.all([fileSignature(file), fileSignature(receiptPath(file))]);
+  if (!executableSignature) throw cliUnavailable();
+  return JSON.stringify([file, executableSignature, receiptSignature]);
 }
 
 function childEnv(home, extra) {
@@ -39,36 +60,37 @@ function childEnv(home, extra) {
     APPDATA: home, LOCALAPPDATA: home, ...extra };
 }
 
-function spawnUnc(args, { home, deadline = 36000, signal, stdin, extra } = {}) {
+function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, mutation = false }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Problem('cancelled', '已取消 / Cancelled.'));
       return;
     }
-    const child = spawn(binary(), args, { cwd: home, env: childEnv(home, extra),
+    const child = spawn(file, args, { cwd: home, env: childEnv(home, extra),
       shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const output = { stdout: [], stderr: [] };
     let size = 0;
     let failure;
-    const stop = (code, message) => {
-      failure ??= new Problem(code, message, 502);
+    const stop = problem => {
+      failure ??= problem;
       child.kill('SIGKILL');
     };
-    const abort = () => stop('cancelled', '已取消本地调用。NAS 端可能已接收请求 / Local call cancelled.');
+    const abort = () => stop(new Problem('cancelled', '已取消本地调用。NAS 端可能已接收请求 / Local call cancelled.', 502));
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
-    const timer = setTimeout(() => stop('timeout', 'CLI 调用超时。请先核对 NAS 状态再重试 / CLI timed out.'), deadline);
+    const timer = setTimeout(() => stop(mutation && child.pid ? unknownOutcome()
+      : new Problem('timeout', 'CLI 调用超时。请先核对 NAS 状态再重试 / CLI timed out.', 502)), deadline);
     for (const fd of ['stdout', 'stderr']) {
       child[fd].on('data', chunk => {
         size += chunk.length;
-        if (size > maxOutput) stop('output_limit', 'CLI 输出超过 512 KiB / Output limit exceeded.');
+        if (size > maxOutput) stop(new Problem('output_limit', 'CLI 输出超过 512 KiB / Output limit exceeded.', 502));
         else output[fd].push(chunk);
       });
     }
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);
     child.on('error', () => {
-      failure ??= new Problem('cli_unavailable', '无法启动官方 unc，请检查安装路径 / Cannot start unc.', 503);
+      failure ??= cliUnavailable();
     });
     child.on('close', code => {
       clearTimeout(timer);
@@ -97,7 +119,7 @@ function parsed(result) {
   return data;
 }
 
-export function errorFor(result, data) {
+export function errorFor(result, data, mutation = false) {
   const diagnostic = (result.stderr + '\n' + JSON.stringify(data ?? '')).slice(0, maxOutput);
   if (/scope_denied|permission.?denied|access not allowed|insufficient scope|scope.*(?:missing|required)|HTTP\s+403\b|Code\(1301\)|权限不足|未授权/i.test(diagnostic)) {
     const scope = diagnostic.match(/\/(?:ugidl\.)?[a-zA-Z]+\.[a-zA-Z]+\/[A-Za-z][A-Za-z0-9]+/);
@@ -113,21 +135,28 @@ export function errorFor(result, data) {
   if (/compat_|grpc_unavailable|unimplemented|protocol violation|套件.*不可用/i.test(diagnostic)) {
     return new Problem('compatibility', '固件、代理或套件不支持此命令，请查看诊断 / Check device compatibility.', 502);
   }
+  if (mutation && /deadline[ _-]*exceeded|(?:operation|request|connection) timed out|i\/o timeout/i.test(diagnostic)) {
+    return unknownOutcome();
+  }
   return new Problem('unc_failed', 'unc 调用失败。请检查设备连通性和命令权限 / unc call failed.', 502);
 }
 
-function jsonResult(result) {
+function jsonResult(result, mutation) {
   const data = parsed(result);
   if (result.code !== 0 || !data || typeof data !== 'object' || data.success === false
-      || (Array.isArray(data.items) && data.items.some(item => item.success === false))) throw errorFor(result, data);
+      || (Array.isArray(data.items) && data.items.some(item => item.success === false))) throw errorFor(result, data, mutation);
   return redact(data);
 }
 
-export async function cliVersion() {
-  const result = await spawnUnc(['version'], { home: privateDirectory(path.join(dataDir, 'probe')), deadline: 5000 });
+async function probeVersion(file) {
+  const result = await spawnUnc(file, ['version'], { home: privateDirectory(path.join(dataDir, 'probe')), deadline: 5000 });
   const { version } = jsonResult(result);
   const value = typeof version === 'string' ? version : 'unknown';
-  return { version: value, baselineVersion, supported: await qualified(binary(), value) };
+  return { version: value, baselineVersion, supported: await qualified(file, value) };
+}
+
+export async function cliVersion() {
+  return probeVersion(binary());
 }
 
 export function loginCommand({ host, token }) {
@@ -145,39 +174,52 @@ export function loginCommand({ host, token }) {
 export function createUnc(homeFor = deviceHome) {
   let versionCheck;
   async function checkVersion() {
-    versionCheck ??= cliVersion().finally(() => { versionCheck = undefined; });
-    const version = await versionCheck;
-    if (!version.supported) {
-      throw new Problem('unsupported_cli', '当前 unc 未通过本项目兼容验证。请用项目安装器升级或回退 / Unqualified unc version.', 503);
+    const file = binary();
+    const signature = await binarySignature(file);
+    if (versionCheck?.signature !== signature) {
+      const probe = { signature, ready: probeVersion(file).then(async version => {
+        if (await binarySignature(file) !== signature) {
+          throw new Problem('cli_changed', 'unc 在核验期间发生变更，请重试 / unc changed during verification. Retry.', 503);
+        }
+        if (!version.supported) {
+          throw new Problem('unsupported_cli', '当前 unc 未通过本项目兼容验证。请用项目安装器升级或回退 / Unqualified unc version.', 503);
+        }
+      }).catch(error => {
+        if (versionCheck === probe) versionCheck = undefined;
+        throw error;
+      }) };
+      versionCheck = probe;
     }
+    await versionCheck.ready;
+    return file;
   }
   return {
     async login(id, credentials) {
-      await checkVersion();
+      const file = await checkVersion();
       const { args, extra } = loginCommand(credentials);
-      const result = await spawnUnc(args, {
+      const result = await spawnUnc(file, args, {
         home: homeFor(id), deadline: 22000, extra,
       });
       jsonResult(result);
     },
     async status(id, online) {
-      await checkVersion();
+      const file = await checkVersion();
       const args = ['auth', 'status', '--format=json', '--timeout=12'];
       if (online) args.push('--check');
-      const result = await spawnUnc(args, { home: homeFor(id), deadline: 16000 });
+      const result = await spawnUnc(file, args, { home: homeFor(id), deadline: 16000 });
       const data = jsonResult(result);
       return { authenticated: data.authenticated === true };
     },
     async logout(id) {
-      await checkVersion();
-      const result = await spawnUnc(['auth', 'logout', '--yes'], { home: homeFor(id), deadline: 6000 });
+      const file = await checkVersion();
+      const result = await spawnUnc(file, ['auth', 'logout', '--yes'], { home: homeFor(id), deadline: 6000 });
       if (result.code !== 0) throw errorFor(result, parsed(result));
       if ((await this.status(id, false)).authenticated) {
         throw new Problem('logout_failed', 'CLI 仍保留有效的本地凭据 / CLI still has local credentials.', 502);
       }
     },
     async run(tool, args, signal) {
-      await checkVersion();
+      const cli = await checkVersion();
       const home = homeFor(args.device);
       const staged = tool.stage ? mkdtempSync(path.join(home, 'transfer-')) : undefined;
       try {
@@ -185,10 +227,11 @@ export function createUnc(homeFor = deviceHome) {
         if (file) writeFileSync(file, tool.stage(args), { flag: 'wx', mode: 0o600 });
         const command = [...tool.command, ...tool.build(args, file), '--format=json', '--timeout=25'];
         if (tool.approval || tool.mutation) command.push('--yes');
-        const result = jsonResult(await spawnUnc(command, { home, signal, stdin: tool.stdin?.(args) }));
+        const result = jsonResult(await spawnUnc(cli, command,
+          { home, signal, stdin: tool.stdin?.(args), mutation: tool.mutation }), tool.mutation);
         if (tool.project === 'search' && result.data?.task_removed === false
             && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(result.data.task_id ?? '')) {
-          const cleanup = await spawnUnc(['search', 'rm', result.data.task_id, '--timeout=4', '--format=json', '--yes'],
+          const cleanup = await spawnUnc(cli, ['search', 'rm', result.data.task_id, '--timeout=4', '--format=json', '--yes'],
             { home, deadline: 6000, signal }).catch(() => null);
           result.data.task_removed = cleanup?.code === 0 && parsed(cleanup)?.success === true;
         }

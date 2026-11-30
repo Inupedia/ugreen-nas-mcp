@@ -22,10 +22,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
-      - if: runner.os == 'Linux'
-        run: |
-          node scripts/install-unc.js "$RUNNER_TEMP/unc"
-          UGREEN_MCP_UNC_BIN="$RUNNER_TEMP/unc/unc" npm run verify:unc
+      - name: Install and verify pinned unc
+        run: node scripts/install-unc.js ./vendor-contract
   docker:
     runs-on: ubuntu-latest
     steps:

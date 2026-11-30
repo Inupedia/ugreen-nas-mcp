@@ -12,7 +12,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const root = await mkdtemp(path.join(tmpdir(), 'ugreen-mcp-test-'));
 process.env.UGREEN_MCP_DATA_DIR = root;
 const { catalog, canonicalPath, defaults } = await import('../src/catalog.js');
-const { openSettings, initAdminKey } = await import('../src/settings.js');
+const { openSettings, initAdminKey, Problem } = await import('../src/settings.js');
 const { createService } = await import('../src/service.js');
 const { createHttp } = await import('../src/http.js');
 const { clientConfig, credentials, mcpUrl } = await import('../src/configuration.js');
@@ -73,6 +73,14 @@ test('client snippets, NAS host validation and credential redaction', () => {
   assert.equal(errorFor({ stderr: '' }, { error: 'Unexpected failure [request_id=403abc]' }).code, 'unc_failed');
 });
 
+test('only write timeouts produce an unknown NAS outcome', () => {
+  const result = { stderr: '' };
+  const timeout = { success: false, error: 'rpc error: code = DeadlineExceeded desc = context deadline exceeded' };
+  assert.equal(errorFor(result, timeout, true).code, 'outcome_unknown');
+  assert.equal(errorFor(result, timeout).code, 'unc_failed');
+  assert.equal(errorFor(result, { error: 'PermissionDenied (HTTP 403)' }, true).code, 'nas_denied');
+});
+
 test('direct stdio reports missing settings and offers read-only tools when configured', async () => {
   const probe = async (env, check) => {
     const client = new Client({ name: 'direct-test', version: '1.0.0' });
@@ -126,6 +134,28 @@ test('a non-baseline unc qualification is tied to its binary and the current con
   assert.equal(await qualified(candidate, version), false);
 });
 
+test('approval history has its own capacity and retention', async () => {
+  let clock = 0;
+  const tool = catalog.get('nas_file_tee');
+  const device = { id: 'nas', enabled: true, verified: true, revision: 1, tools: [tool.id],
+    pathIsolation: true, roots: ['/volume1/Docs'] };
+  const service = createService({ device: () => device, client: () => ({ devices: ['nas'] }) }, {}, () => clock);
+  const submit = () => service.call('client', tool, { device: device.id, path: '/volume1/Docs/a.txt', content: 'fixture' });
+  const { approvalId: first } = await submit();
+  await service.decide(first, false);
+  for (let i = 0; i < 256; i++) {
+    const { approvalId } = await submit();
+    await service.decide(approvalId, false);
+  }
+  assert.throws(() => service.status('client', first), { code: 'not_found' });
+  const { approvalId: latest } = await submit();
+  await service.decide(latest, false);
+  assert.equal(service.queue().length, 0);
+  assert.equal(service.status('client', latest).state, 'rejected');
+  clock += 30 * 60 * 1000;
+  assert.throws(() => service.status('client', latest), { code: 'not_found' });
+});
+
 test('gateway through both MCP transports and authenticated administration', async t => {
   const store = await openSettings();
   const adminKey = initAdminKey();
@@ -135,13 +165,19 @@ test('gateway through both MCP transports and authenticated administration', asy
   let online = true;
   let executions = [];
   let completed;
+  let readGate;
+  let writeError;
   const service = createService(store, {
     async status(id) { return { authenticated: online && id === 'nas' }; },
     async logout() { online = false; },
     async login() { online = true; },
     async run(tool, args) {
       executions.push({ tool: tool.id, args });
-      if (tool.id === 'nas_file_tee' && completed) await completed;
+      if (tool.id === 'nas_file_ls' && readGate) await readGate;
+      if (tool.id === 'nas_file_tee') {
+        if (completed) await completed;
+        if (writeError) throw writeError;
+      }
       if (tool.id === 'nas_search_title') return { success: true, data: { task_removed: true,
         results: { ordered_items: [
           { file_path: '/volume1/Docs/report.txt', file_name: 'report.txt' },
@@ -269,6 +305,27 @@ test('gateway through both MCP transports and authenticated administration', asy
   assert.equal((await admin('approvals/' + stale, { approved: true })).status, 409);
   assert.equal((await call('nas_request_status', { approvalId: stale })).data.state, 'invalidated');
   assert.equal(executions.length, initial + 1);
+
+  const { approvalId: retryable } = (await createRequest()).data;
+  const beforeReads = executions.length;
+  let releaseReads;
+  readGate = new Promise(resolve => { releaseReads = resolve; });
+  const reads = Array.from({ length: 8 }, () => call('nas_file_ls', { device: 'nas', path: '/volume1/Docs' }));
+  try {
+    for (let i = 0; executions.length < beforeReads + reads.length && i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.equal(executions.length, beforeReads + reads.length);
+    assert.equal((await admin('approvals/' + retryable, { approved: true })).status, 429);
+    assert.equal((await call('nas_request_status', { approvalId: retryable })).data.state, 'pending');
+  } finally {
+    releaseReads();
+    await Promise.all(reads);
+  }
+  writeError = new Problem('outcome_unknown', 'Fixture: CLI timed out after starting a write.', 502);
+  assert.equal((await (await admin('approvals/' + retryable, { approved: true })).json()).state, 'unknown');
+  assert.equal((await call('nas_request_status', { approvalId: retryable })).data.result.code, 'outcome_unknown');
+  assert.equal((await admin('approvals/' + retryable, { approved: true })).status, 409);
 
   assert.equal((await admin('devices/nas/link', {})).status, 404);
   assert.equal((await admin('devices/nas/logout', {})).status, 200);
