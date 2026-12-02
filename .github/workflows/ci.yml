@@ -22,14 +22,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
-      - name: Install and verify pinned unc
+      - name: Install optional unc compatibility CLI
         run: node scripts/install-unc.js ./vendor-contract
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up --build -d
-      - run: docker compose exec -T gateway /usr/local/bin/unc version
+      - name: Verify the default image uses the native SDK and not unc
+        run: |
+          docker compose exec -T gateway node --input-type=module -e "import { SDK_VERSION } from '@inupedia/ugreen-nas-sdk'; if (!SDK_VERSION) process.exit(1); console.log(SDK_VERSION)"
+          docker compose exec -T gateway sh -c '! command -v unc >/dev/null 2>&1'
       - name: Verify gateway rejects unauthenticated requests
         run: |
           status=$(curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 \

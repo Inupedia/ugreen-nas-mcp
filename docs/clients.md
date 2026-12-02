@@ -2,7 +2,9 @@
 
 ## 直连方式
 
-启动命令为 `ugreen-nas-mcp direct`。从源码运行时使用 `node <绝对路径>/src/main.js direct`。向 stdio 进程传递 `UNC_NAS_URL` 与 `UNC_NAS_TOKEN`。支持常规只读调用，由 NAS 按访问令牌和账号权限核验。写入和敏感读取使用下面的网关方式。
+启动命令为 `ugreen-nas-mcp direct`。从源码运行时使用 `node <绝对路径>/src/main.js direct`。向 stdio 进程传递 `UNC_NAS_URL` 与 `UNC_NAS_TOKEN`。默认使用原生 SDK，不需要安装官方 `unc`。支持常规只读调用，由 NAS 按访问令牌和账号权限核验。写入和敏感读取使用下面的网关方式。
+
+只有在需要官方 CLI 兼容行为时，才同时设置 `UGREEN_MCP_BACKEND=unc` 并安装 unc。失败的变更不会自动改用另一个后端再执行一次。
 
 在 Codex 的 `~/.codex/config.toml` 中添加一项，令牌仅填在自己的本机配置中。
 

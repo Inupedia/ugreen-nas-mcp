@@ -1,10 +1,10 @@
 # UGREEN NAS MCP
 
-让 Codex、Claude Code、DeepSeek Harness 等 Agent 通过绿联官方 `unc` 查询 UGOS Pro NAS 的文件、运行状态和应用。直连默认只读，实际访问权限由 NAS 根据令牌和账号核验。
+让 Codex、Claude Code、DeepSeek Harness 等 Agent 通过原生 SDK 查询 UGOS Pro NAS 的文件、运行状态和应用。默认安装和运行不需要官方 `unc`。直连默认只读，实际访问权限由 NAS 根据令牌和账号核验。
 
 [复制安装提示词](#复制给-agent-安装) · [手动安装](#本机直连) · [English](README.en.md) · [工具清单](docs/tools.md)
 
-<img src="./assets/readme/overview.svg" width="100%" alt="本机 Agent 通过 stdio 调用 ugreen-nas-mcp，由它执行绿联官方 unc CLI，经 HTTPS 访问 NAS；服务提供 88 个 MCP 工具，按 unc 命令分为文件、Docker、控制面板等十组。">
+<img src="./assets/readme/overview.svg" width="100%" alt="本机 Agent 通过 stdio 调用 ugreen-nas-mcp。服务使用原生 SDK 经 HTTPS 访问 NAS，并提供 88 个 MCP 工具。">
 
 已在 Windows 上通过 UGREENlink 连接真实 NAS，读取设备型号、系统版本和运行总览。Windows 和 Linux 均完成了 88 个 CLI 映射的契约核验。[测试报告](docs/testing.md)
 
@@ -16,9 +16,8 @@
 请在这台电脑为当前客户端安装 UGREEN NAS MCP。
 仓库为 https://github.com/Inupedia/ugreen-nas-mcp
 
-1. 阅读 README 和 docs/clients.md，检查 Node.js、npm 和 tar。
-   执行 npm ci、node scripts/install-unc.js 和 npm run verify:unc。
-   若已有的 unc 不兼容，请在独立目录安装，并设置 UGREEN_MCP_UNC_BIN。
+1. 阅读 README、docs/clients.md 和 docs/sdk-backend.md。检查 Node.js 和 npm。
+   执行 npm ci。默认后端是 @inupedia/ugreen-nas-sdk，不要安装官方 unc。
 2. 将 ugreen-nas 注册为 stdio MCP 服务。用 node 和 src/main.js 的
    本机绝对路径，以 direct 模式启动。保留其他 MCP 配置。
 3. 告诉我在哪里填写 UNC_NAS_URL 和 UNC_NAS_TOKEN。
@@ -30,12 +29,10 @@
 
 ## 本机直连
 
-需要 Node.js 20.18+、npm 和 `tar`。在克隆后的仓库目录运行安装器。
+需要 Node.js 20.18+ 和 npm。在克隆后的仓库目录安装依赖。官方 `unc` 不是默认依赖。
 
 ```sh
 npm ci
-node scripts/install-unc.js
-npm run verify:unc
 ```
 
 ### `UNC_NAS_URL` 怎么填
@@ -67,16 +64,17 @@ UNC_NAS_TOKEN = "在本机填写绿联访问令牌"
 
 重启客户端后调用 `nas_devices`，再用返回的设备 ID 调用 `nas_ctl_os_identity`。直连文件查询默认沿用 NAS 账号的目录权限，可选配本机目录白名单。
 
-## 支持的 `unc` 版本与升级
+## 可选的官方 unc 后端
 
-**默认安装且已验证 `unc 0.1.61`。** 安装器会核对官方压缩包的 SHA-256，并在隔离环境检查 CLI 命令契约。其他官方稳定版经安装器完成本机核验后可用。 [版本清单](src/unc-release.js)
+默认后端是原生 SDK。只有在明确需要对照官方 CLI 时才安装 `unc`，并设置 `UGREEN_MCP_BACKEND=unc`。失败的写入不会自动改用另一个后端重放。
 
 ```sh
-npm run upgrade:unc
+node scripts/install-unc.js
 npm run verify:unc
+UGREEN_MCP_BACKEND=unc node src/main.js direct
 ```
 
-升级通过核验后才替换二进制，并保留上一份供 `npm run rollback:unc` 回退。自定义安装目录可在命令后加 `-- <目录>`。升级后重启客户端，在实际 NAS 上复测常用工具。 [安装、升级与回退](docs/deployment.md#升级与回退)
+已验证的兼容基准是 `unc 0.1.61`。升级、回退和路径说明见 [安装与部署](docs/deployment.md#可选的官方-unc)。
 
 ## 可选的无界面网关
 

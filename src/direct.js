@@ -6,7 +6,7 @@ import { credentials } from './configuration.js';
 import { startDirectStdio } from './mcp.js';
 import { createService, failure } from './service.js';
 import { dataDir, privateDirectory, Problem } from './settings.js';
-import { createUnc } from './unc.js';
+import { createBackend } from './backend.js';
 
 const setup = '请在 MCP 配置中填写 UNC_NAS_URL 和 UNC_NAS_TOKEN，然后重启客户端。';
 const deviceId = 'nas';
@@ -31,11 +31,12 @@ export async function direct() {
     pathIsolation: roots.length > 0, useNasAcl: roots.length === 0, roots, tools };
   let profile;
   const cleanup = () => {
+    unc.close?.();
     if (profile) {
       try { rmSync(profile, { recursive: true, force: true }); } catch { /* Do not disclose private paths on shutdown. */ }
     }
   };
-  const unc = createUnc(() => {
+  const unc = createBackend(() => {
     profile ??= mkdtempSync(path.join(privateDirectory(dataDir), 'direct-'));
     return profile;
   });

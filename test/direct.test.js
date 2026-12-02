@@ -15,7 +15,7 @@ test('direct stdio reconnects after token expiry and rechecks a changed unc inst
   const client = new Client({ name: 'direct-fixture', version: '1.0.0' });
   const transport = new StdioClientTransport({ command: process.execPath,
     args: ['--import', './test-support/unc-preload.mjs', 'src/main.js', 'direct'], stderr: 'pipe',
-    env: { UGREEN_MCP_DATA_DIR: root, UGREEN_MCP_UNC_BIN: binary, FIXTURE_UNC_LOG: log, FIXTURE_UNC_EXPIRED: expired,
+    env: { UGREEN_MCP_DATA_DIR: root, UGREEN_MCP_BACKEND: 'unc', UGREEN_MCP_UNC_BIN: binary, FIXTURE_UNC_LOG: log, FIXTURE_UNC_EXPIRED: expired,
       UNC_NAS_URL: 'https://127.0.0.1:1', UNC_NAS_TOKEN: 'ugpoa_v1.TestFixture' } });
   const call = async (name, args) => {
     const reply = await client.callTool({ name, arguments: args });

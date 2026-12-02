@@ -119,6 +119,9 @@ export function createService(store, unc, now = Date.now) {
   }
 
   return {
+    health() {
+      return typeof unc.describe === 'function' ? unc.describe() : Promise.resolve({ backend: 'custom', supported: true });
+    },
     listDevices(client) {
       return store.snapshot().devices.filter(d => store.client(client)?.devices.includes(d.id))
         .map(d => ({ id: d.id, label: d.label, available: d.verified && d.enabled, allowedDirectories: d.pathIsolation ? d.roots : [],

@@ -1,18 +1,28 @@
 # 安装、部署和升级
 
-## 安装官方 CLI
+## 默认安装
 
-官方发布覆盖 Windows、macOS、Linux 的 x64 和 arm64。需要 Node.js 20.18+、npm 和系统 `tar`。
+需要 Node.js 20.18+ 和 npm。默认后端是 `@inupedia/ugreen-nas-sdk`，安装和启动都不需要官方 `unc`。
 
 ```sh
 npm ci
+node src/main.js direct
+```
+
+SDK 以本仓库 `vendor/inupedia-ugreen-nas-sdk-0.2.2.tgz` 固定引入。这个包来自 [ugreen-nas-cli](https://github.com/Inupedia/ugreen-nas-cli) 的 SDK 构建，不依赖 npm 上是否已经发布同一修订。后端选择、凭据和尚未覆盖的行为见 [原生 SDK 后端](sdk-backend.md)。
+
+## 可选的官方 unc
+
+只有显式设置 `UGREEN_MCP_BACKEND=unc` 时才会启动官方 CLI。需要 Node.js、npm、系统 `tar`，以及下面的安装器。失败的写入不会自动改走另一个后端。
+
+```sh
 node scripts/install-unc.js
 npm run verify:unc
 ```
 
-安装默认使用项目的兼容性基准版。安装目录默认是 `~/.local/bin`，包括 Windows 上的 `unc.exe`。如需单独的目录，执行 `node scripts/install-unc.js <目录>`，并在运行 MCP 的环境中将 `UGREEN_MCP_UNC_BIN` 指向该目录中的可执行文件。未设变量时，MCP 依次查找默认位置与 PATH。
+安装默认使用项目的兼容性基准版。安装目录默认是 `~/.local/bin`，包括 Windows 上的 `unc.exe`。如需单独的目录，执行 `node scripts/install-unc.js <目录>`，并在运行 MCP 的环境中将 `UGREEN_MCP_UNC_BIN` 指向该目录中的可执行文件。未设变量时，unc 后端依次查找默认位置与 PATH。
 
-## 升级与回退
+### 升级与回退
 
 ```sh
 # 基于绿联官方发布目录升级到最新稳定版
@@ -25,17 +35,15 @@ node scripts/install-unc.js <目录> --version X.Y.Z --replace
 npm run rollback:unc -- <目录>
 ```
 
-使用默认目录时可省略 `-- <目录>`。通过 npm 安装项目的用户也可以用 Node 直接执行已安装包中的 `scripts/install-unc.js`。Windows 上如果二进制正被占用，先关闭正在调用它的 Codex 会话或停止网关，再重试。
-
-版本来源、基准版本与基准 SHA-256 集中在 [unc-release.js](../src/unc-release.js)。升级流程遵循以下顺序。
+使用默认目录时可省略 `-- <目录>`。Windows 上如果二进制正被占用，先关闭正在调用它的会话或停止网关，再重试。版本来源、基准版本与基准 SHA-256 集中在 [unc-release.js](../src/unc-release.js)。
 
 1. 查询绿联官方发布元数据，选定稳定版本及当前平台的包。
 2. 从绿联 CDN 下载压缩包和校验清单，核对 SHA-256。基准版同时核对项目固定的摘要。
-3. 在无 NAS 凭据的临时目录运行契约检查，覆盖认证参数、全部工具的命令与参数，以及适用的离线试运行。核验失败时，继续保留当前二进制。
-4. 保存兼容记录与上一份二进制，再替换本机的可执行文件。非基准版本需要匹配二进制摘要和当前 MCP 命令契约。直接用上游安装器覆盖文件后，重新用本项目安装器核验该版本。
-5. 重启客户端，调用 `nas_devices` 和一两个常用只读工具。离线契约测试不代表每个真实 NAS 的固件和套件都兼容。
+3. 在无 NAS 凭据的临时目录运行契约检查。核验失败时，继续保留当前二进制。
+4. 保存兼容记录与上一份二进制，再替换本机的可执行文件。
+5. 重启客户端，调用 `nas_devices` 和一两个常用只读工具。
 
-构建容器默认使用基准版。可用 `docker compose build --build-arg UNC_VERSION=X.Y.Z` 指定版本，再执行 `docker compose up -d`。使用 `UNC_VERSION=latest` 要求构建时查找最新稳定版。保留上一份镜像或用上一版版本号重建，即可回退。数据卷负责持久化授权与客户端配置。
+需要官方 CLI 的容器使用 `docker build --target with-unc`。默认 `docker compose up --build -d` 构建的镜像不包含 `unc`。数据卷负责持久化授权与客户端配置。
 
 [绿联官方发布目录](https://api.ugnas.com/api/system/v1/sa/unc/releases/latest)
 
@@ -47,9 +55,9 @@ MCP 包更新了命令契约时，非基准版 CLI 需要按上面的步骤重�
 
 ## Codex 直连
 
-设 `UNC_NAS_URL` 为带端口的局域网 HTTPS 地址、设备 DDNS 地址或完整的 `https://ug.link/<ID>`。设 `UNC_NAS_TOKEN` 为在绿联云「个人中心 → 本地账号 → 访问与授权 → 访问令牌」创建的访问令牌。按需选择权限，保存后从新进程启动客户端。UGREENlink 短链接由官方 `--uglink-id` 流程解析。[绿联访问令牌指南](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/954)
+设 `UNC_NAS_URL` 为带端口的局域网 HTTPS 地址、设备 DDNS 地址或完整的 `https://ug.link/<ID>`。设 `UNC_NAS_TOKEN` 为在绿联云「个人中心 → 本地账号 → 访问与授权 → 访问令牌」创建的访问令牌。按需选择权限，保存后从新进程启动客户端。SDK 直接接受上述地址，并在使用 UGREENlink 短链接时自行解析中继。 [绿联访问令牌指南](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/954)
 
-直连每个进程使用隔离的 CLI 档案，默认按 NAS 账号权限读目录。需要更窄范围时，设置 `UGREEN_NAS_ROOTS` 为 NAS 绝对路径数组的 JSON 文本。
+直连每个进程使用隔离的凭据目录。默认按 NAS 账号权限读目录。需要更窄范围时，设置 `UGREEN_NAS_ROOTS` 为 NAS 绝对路径数组的 JSON 文本。
 
 ## 无界面网关
 
@@ -64,7 +72,7 @@ node src/main.js admin-key
 | 方法和路径 | 用途 |
 | --- | --- |
 | `GET /api/state` | 读取设备、客户端、工具目录和基准版本 |
-| `GET /api/health` | 查看当前 CLI 版本及兼容状态 |
+| `GET /api/health` | 查看当前后端。SDK 返回 `backend: sdk` 和 SDK 版本；unc 后端返回 CLI 版本及兼容状态 |
 | `POST /api/devices` | 保存设备策略。最小请求为 `{"id":"nas","label":"绿联 NAS"}` |
 | `POST /api/devices/<ID>/login` | 用 JSON `{"host":"https://…","token":"…"}` 授权并联网校验 |
 | `POST /api/devices/<ID>/check` | 请求体 `{}`，校验保存的令牌 |
@@ -89,7 +97,8 @@ Invoke-RestMethod 'http://127.0.0.1:3789/api/state' -Headers $headers
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `UGREEN_MCP_UNC_BIN` | 指定官方 CLI 绝对路径 |
+| `UGREEN_MCP_BACKEND` | `sdk`（默认）或 `unc`。只有 `unc` 会启动官方 CLI。写入失败不会自动切换后端 |
+| `UGREEN_MCP_UNC_BIN` | 仅 unc 后端：指定官方 CLI 绝对路径 |
 | `UGREEN_MCP_DATA_DIR` | Windows 默认 `%LOCALAPPDATA%\ugreen-nas-mcp`。其他系统默认使用 `XDG_STATE_HOME` 或 `~/.local/state` 下的 `ugreen-nas-mcp` |
 | `UGREEN_MCP_BIND` / `UGREEN_MCP_PORT` | 默认 `127.0.0.1` / `3789` |
 | `UGREEN_MCP_PUBLIC_URL` | 远程 HTTPS `/mcp` 地址。默认本机 HTTP |

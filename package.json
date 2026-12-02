@@ -1,7 +1,7 @@
 {
   "name": "@inupedia/ugreen-nas-mcp",
-  "version": "0.3.0",
-  "description": "Policy-controlled MCP bridge for the official UGREEN NAS unc CLI",
+  "version": "0.4.0",
+  "description": "Policy-controlled MCP server for UGREEN NAS, using the native SDK by default",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -19,6 +19,7 @@
     "src",
     "docs",
     "scripts",
+    "vendor",
     "README.en.md",
     "SECURITY.md"
   ],
@@ -30,6 +31,7 @@
     "rollback:unc": "node scripts/install-unc.js --rollback"
   },
   "dependencies": {
+    "@inupedia/ugreen-nas-sdk": "file:vendor/inupedia-ugreen-nas-sdk-0.2.2.tgz",
     "@modelcontextprotocol/sdk": "1.32.2",
     "proper-lockfile": "4.1.2",
     "zod": "4.6.7"

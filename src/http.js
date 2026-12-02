@@ -5,7 +5,6 @@ import { clientConfig, credentials } from './configuration.js';
 import { handleMcp } from './mcp.js';
 import { failure } from './service.js';
 import { hash, matchSecret, Problem, absent } from './settings.js';
-import { cliVersion } from './unc.js';
 import { baselineVersion } from './unc-release.js';
 
 function send(res, status, body) {
@@ -94,7 +93,7 @@ export function createHttp({ store, service, adminKey, hosts, origins, endpoint,
         if (method === 'GET' && !id && resource === 'state') {
           body = { ...store.snapshot(), catalog: publicCatalog, categories, defaults, endpoint, baselineVersion };
         } else if (method === 'GET' && !id && resource === 'health') {
-          body = await cliVersion();
+          body = await service.health();
         } else if (method === 'GET' && !id && resource === 'approvals') {
           body = service.queue();
         } else if (method === 'POST' && !id && resource === 'devices') {

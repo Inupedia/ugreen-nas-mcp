@@ -194,6 +194,8 @@ export function createUnc(homeFor = deviceHome) {
     return file;
   }
   return {
+    name: 'unc',
+    describe: () => cliVersion(),
     async login(id, credentials) {
       const file = await checkVersion();
       const { args, extra } = loginCommand(credentials);

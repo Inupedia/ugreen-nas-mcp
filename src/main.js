@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { once } from 'node:events';
 import { createHttp } from './http.js';
-import { createUnc } from './unc.js';
+import { createBackend } from './backend.js';
 import { createService, failure } from './service.js';
 import { initAdminKey, openSettings } from './settings.js';
 import { keyName, mcpUrl } from './configuration.js';
@@ -20,7 +20,7 @@ async function serve() {
   const origins = new Set([...localHosts.map(host => 'http://' + host), publicEndpoint.origin]);
   const adminKey = initAdminKey();
   const store = await openSettings();
-  const service = createService(store, createUnc());
+  const service = createService(store, createBackend());
   const server = createHttp({ store, service, adminKey, hosts, origins, endpoint,
     serveAdmin: process.env.UGREEN_MCP_DISABLE_ADMIN !== '1' });
   try {

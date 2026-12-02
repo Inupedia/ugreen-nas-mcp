@@ -18,20 +18,22 @@
 
 `node --test test/catalog-behavior.test.js` 通过真实 MCP HTTP 接口验证 88 项工具。逐项检查工具声明、参数校验、未授权设备、目录范围、返回值和调用次数。30 个写入工具及 4 个敏感读取工具还会验证审批前不调用后端，以及批准后只执行一次。搜索结果和标签筛选夹具覆盖目录外结果过滤。
 
-后端结果由本地夹具提供。`npm run verify:unc` 另行调用实际官方二进制，验证 88 条命令映射的参数和离线行为。这两项组成 SDK 迁移前的网关行为基线。
+后端结果由本地夹具提供。`npm run verify:unc` 另行调用实际官方二进制，验证 88 条命令映射的参数和离线行为。默认运行路径不再执行这一步。
+
+## 原生 SDK 后端
+
+`node --test test/sdk-backend.test.js` 用记录调用的客户端检查 88 个工具都有 SDK 分发，确认需要确认的变更带有 `confirm: true`，并确认一次超时的删除只调用一次、返回 `outcome_unknown`。凭据轮换、连接复用和拒绝令牌不会改走 unc。真实 NAS 的只读核对见 [sdk-backend.md](sdk-backend.md)。
 
 ## 重现本地验证
 
 ```sh
 npm ci
-node scripts/install-unc.js
 npm test
-npm run verify:unc -- --inventory
 npm audit --omit=dev
 npm pack --dry-run
 ```
 
-如果 CLI 不在 PATH，运行 `verify:unc` 时设置 `UGREEN_MCP_UNC_BIN` 为可执行文件的绝对路径。契约验证在临时主目录运行，不读取用户真实 NAS 凭据。
+可选的官方 CLI 契约仍然是 `node scripts/install-unc.js` 和 `npm run verify:unc -- --inventory`。契约验证在临时主目录运行，不读取用户真实 NAS 凭据。
 
 ## 在有真实 NAS 时完成联调
 
