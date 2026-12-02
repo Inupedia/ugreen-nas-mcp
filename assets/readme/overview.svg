@@ -1,88 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="382" viewBox="0 0 1200 382" role="img" aria-labelledby="title desc">
-  <title id="title">UGREEN NAS MCP connection path and tool surface</title>
-  <desc id="desc">A local MCP client talks to the project's stdio server, which runs UGREEN's official unc CLI and reaches the NAS over HTTPS. The server exposes 88 MCP tools mapped onto ten unc command families.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+  <title id="title">UGREEN NAS MCP connection path</title>
+  <desc id="desc">An MCP client connects over stdio or HTTP. UGREEN NAS MCP uses the in-process SDK by default or the official unc CLI when selected. Either backend reaches the UGOS Pro NAS over HTTPS.</desc>
 
-  <rect width="1200" height="382" rx="24" fill="#0d1512"/>
-
-  <g id="flow">
-    <g id="node-client">
-      <rect x="56" y="66" width="206" height="124" rx="16" fill="#15231b" stroke="#2b4436" stroke-width="2"/>
-      <text x="80" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="3" fill="#86a894">CLIENT</text>
-      <text x="80" y="150" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="40" font-weight="700" fill="#eef7ed">Agent</text>
-      <text x="80" y="182" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#9dbba8">MCP client</text>
+  <rect width="1200" height="300" rx="24" fill="#101a16"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">
+    <g fill="none" stroke-width="3" stroke-linecap="round">
+      <path d="M236 150H302" stroke="#a0b7aa"/>
+      <path d="M506 150H536Q554 150 554 132V106Q554 90 570 90H606M846 90H894Q910 90 910 106V132Q910 150 928 150H974" stroke="#83e2af"/>
+      <path d="M506 150H536Q554 150 554 168V194Q554 210 570 210H606M846 210H894Q910 210 910 194V168Q910 150 928 150H974" stroke="#a0b7aa" stroke-dasharray="6 8"/>
     </g>
-
-    <g id="node-server">
-      <rect x="311" y="66" width="288" height="124" rx="16" fill="#1a2d20" stroke="#3c6349" stroke-width="2"/>
-      <text x="335" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="3" fill="#8fb8a0">MCP SERVER</text>
-      <text x="335" y="150" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700" fill="#eef7ed">ugreen-nas-mcp</text>
-      <text x="335" y="182" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#9dbba8">stdio · read-only</text>
+    <g fill="#182921" stroke="#3c5a4a" stroke-width="2">
+      <rect x="48" y="100" width="188" height="100" rx="14"/>
+      <rect x="302" y="100" width="204" height="100" rx="14"/>
+      <rect x="606" y="174" width="240" height="72" rx="14"/>
+      <rect x="974" y="100" width="178" height="100" rx="14"/>
     </g>
-
-    <g id="node-cli">
-      <rect x="648" y="66" width="198" height="124" rx="16" fill="#15231b" stroke="#2b4436" stroke-width="2"/>
-      <text x="672" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="3" fill="#86a894">CLI</text>
-      <text x="672" y="150" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="40" font-weight="700" fill="#eef7ed">unc</text>
-      <text x="672" y="182" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" fill="#9dbba8">official CLI</text>
+    <rect x="606" y="54" width="240" height="72" rx="14" fill="#203d30" stroke="#83e2af" stroke-width="2"/>
+    <g fill="#eef6f0" font-size="30" font-weight="700">
+      <text x="67" y="146">MCP client</text>
+      <text x="322" y="146">MCP server</text>
+      <text x="627" y="99">Native SDK</text>
+      <text x="627" y="219">Official unc</text>
+      <text x="995" y="146">UGOS Pro</text>
     </g>
-
-    <g id="node-nas">
-      <rect x="895" y="66" width="248" height="124" rx="16" fill="#15231b" stroke="#2b4436" stroke-width="2"/>
-      <text x="919" y="106" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="3" fill="#86a894">DEVICE</text>
-      <text x="919" y="150" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="40" font-weight="700" fill="#eef7ed">NAS</text>
-      <text x="919" y="182" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" fill="#9dbba8">UGOS Pro · HTTPS</text>
+    <g fill="#adc4b5" font-size="21">
+      <text x="67" y="175">stdio / HTTP</text>
+      <text x="322" y="175">Tool policies</text>
+      <text x="995" y="175">NAS</text>
     </g>
-
-    <g id="links" fill="none" stroke="#9ae5a8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M266 128h37m-10-9 10 9-10 9"/>
-      <path d="M603 128h37m-10-9 10 9-10 9"/>
-      <path d="M850 128h37m-10-9 10 9-10 9"/>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20">
+      <text x="726" y="37" text-anchor="middle" fill="#83e2af">default</text>
+      <text x="726" y="275" text-anchor="middle" fill="#adc4b5">optional</text>
     </g>
-  </g>
-
-  <g id="surface">
-    <path d="M56 240h1087" stroke="#1e3428" stroke-width="2"/>
-
-    <text x="56" y="306" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="46" font-weight="700" fill="#eef7ed">88</text>
-    <text x="56" y="336" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#8fae9b">MCP tools over unc</text>
-
-    <g fill="#131f19" stroke="#22382b" stroke-width="2">
-      <rect x="313" y="258" width="158" height="44" rx="10"/>
-      <rect x="481" y="258" width="158" height="44" rx="10"/>
-      <rect x="649" y="258" width="158" height="44" rx="10"/>
-      <rect x="817" y="258" width="158" height="44" rx="10"/>
-      <rect x="985" y="258" width="158" height="44" rx="10"/>
-      <rect x="313" y="310" width="158" height="44" rx="10"/>
-      <rect x="481" y="310" width="158" height="44" rx="10"/>
-      <rect x="649" y="310" width="158" height="44" rx="10"/>
-      <rect x="817" y="310" width="158" height="44" rx="10"/>
-      <rect x="985" y="310" width="158" height="44" rx="10"/>
-    </g>
-
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" fill="#a9c7b4">
-      <text x="327" y="286">FILE</text>
-      <text x="495" y="286">DOCKER</text>
-      <text x="663" y="286">CTL</text>
-      <text x="831" y="286">APP</text>
-      <text x="999" y="286">TASKMGR</text>
-      <text x="327" y="338">DOWNLOAD</text>
-      <text x="495" y="338">STORAGE</text>
-      <text x="663" y="338">NETWORK</text>
-      <text x="831" y="338">SEARCH</text>
-      <text x="999" y="338">SYSTEM</text>
-    </g>
-
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="19" font-weight="700" fill="#9ae5a8" text-anchor="end">
-      <text x="457" y="286">26</text>
-      <text x="625" y="286">18</text>
-      <text x="793" y="286">11</text>
-      <text x="961" y="286">9</text>
-      <text x="1129" y="286">9</text>
-      <text x="457" y="338">7</text>
-      <text x="625" y="338">4</text>
-      <text x="793" y="338">2</text>
-      <text x="961" y="338">1</text>
-      <text x="1129" y="338">1</text>
+    <g fill="#83e2af">
+      <circle cx="942" cy="150" r="4"/>
+      <circle cx="951" cy="150" r="4"/>
+      <circle cx="960" cy="150" r="4"/>
     </g>
   </g>
 </svg>

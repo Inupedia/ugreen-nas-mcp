@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" xml:lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">绿联 NAS MCP 连接路径</title>
+  <desc id="desc">客户端通过标准输入输出或 HTTP 连接 MCP 服务。默认使用进程内的自研 SDK，也可手动选择官方 unc。两种后端均通过 HTTPS 访问绿联 UGOS Pro NAS。</desc>
+
+  <rect width="1200" height="300" rx="24" fill="#101a16"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+    <g fill="none" stroke-width="3" stroke-linecap="round">
+      <path d="M236 150H302" stroke="#a0b7aa"/>
+      <path d="M506 150H536Q554 150 554 132V106Q554 90 570 90H606M846 90H894Q910 90 910 106V132Q910 150 928 150H974" stroke="#83e2af"/>
+      <path d="M506 150H536Q554 150 554 168V194Q554 210 570 210H606M846 210H894Q910 210 910 194V168Q910 150 928 150H974" stroke="#a0b7aa" stroke-dasharray="6 8"/>
+    </g>
+    <g fill="#182921" stroke="#3c5a4a" stroke-width="2">
+      <rect x="48" y="100" width="188" height="100" rx="14"/>
+      <rect x="302" y="100" width="204" height="100" rx="14"/>
+      <rect x="606" y="174" width="240" height="72" rx="14"/>
+      <rect x="974" y="100" width="178" height="100" rx="14"/>
+    </g>
+    <rect x="606" y="54" width="240" height="72" rx="14" fill="#203d30" stroke="#83e2af" stroke-width="2"/>
+    <g fill="#eef6f0" font-size="28" font-weight="700">
+      <text x="67" y="146">智能体</text>
+      <text x="322" y="146">MCP 服务</text>
+      <text x="627" y="99">自研 SDK</text>
+      <text x="627" y="219">官方 unc</text>
+      <text x="995" y="146">UGOS Pro</text>
+    </g>
+    <g fill="#adc4b5" font-size="21">
+      <text x="67" y="175">标准流 / HTTP</text>
+      <text x="322" y="175">工具权限</text>
+      <text x="995" y="175">绿联网络存储</text>
+    </g>
+    <g font-size="22" font-weight="600">
+      <text x="726" y="37" text-anchor="middle" fill="#83e2af">默认后端</text>
+      <text x="726" y="275" text-anchor="middle" fill="#adc4b5">可选后端</text>
+    </g>
+    <g fill="#83e2af">
+      <circle cx="942" cy="150" r="4"/>
+      <circle cx="951" cy="150" r="4"/>
+      <circle cx="960" cy="150" r="4"/>
+    </g>
+  </g>
+</svg>
