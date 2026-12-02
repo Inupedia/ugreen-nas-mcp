@@ -2,14 +2,14 @@
 
 ## 默认安装
 
-需要 Node.js 20.18+ 和 npm。默认后端是 `@inupedia/ugreen-nas-sdk`，安装和启动都不需要官方 `unc`。
+需要 Node.js 20.18+ 和 npm。默认后端是 npm 上的 `@inupedia/ugreen-nas-sdk`，安装和启动都不需要官方 `unc`。
 
 ```sh
 npm ci
 node src/main.js direct
 ```
 
-SDK 以本仓库 `vendor/inupedia-ugreen-nas-sdk-0.2.2.tgz` 固定引入。这个包来自 [ugreen-nas-cli](https://github.com/Inupedia/ugreen-nas-cli) 的 SDK 构建，不依赖 npm 上是否已经发布同一修订。后端选择、凭据和尚未覆盖的行为见 [原生 SDK 后端](sdk-backend.md)。
+后端选择、凭据和已知差异见 [原生 SDK 后端](sdk-backend.md)。
 
 ## 可选的官方 unc
 

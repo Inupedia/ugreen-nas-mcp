@@ -1,12 +1,12 @@
 FROM node:22-bookworm-slim AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
-COPY vendor/ ./vendor/
 RUN npm ci --omit=dev --no-audit --no-fund \
     && mkdir -m 0700 /data \
     && chown node:node /data
 COPY src/ ./src/
 COPY scripts/ ./scripts/
+# Default backend is the in-process SDK. Set UGREEN_MCP_BACKEND=unc only for the optional image.
 ENV UGREEN_MCP_DATA_DIR=/data \
     UGREEN_MCP_BACKEND=sdk \
     UGREEN_MCP_BIND=0.0.0.0 \

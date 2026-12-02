@@ -64,9 +64,9 @@ UNC_NAS_TOKEN = "REPLACE_WITH_YOUR_UGREEN_ACCESS_TOKEN"
 
 Restart the client. Call `nas_devices`, then use the returned device ID with `nas_ctl_os_identity`. File queries follow NAS account permissions by default, with an optional local path allowlist.
 
-## Optional official unc backend
+## SDK by default
 
-The native SDK is the default. Install `unc` and set `UGREEN_MCP_BACKEND=unc` only when you explicitly want the official CLI. A failed write is never replayed through the other backend.
+The default backend is `@inupedia/ugreen-nas-sdk`, called in-process. Official `unc` runs only when `UGREEN_MCP_BACKEND=unc` is set. A timed-out write returns `outcome_unknown` and is not replayed through `unc`.
 
 ```sh
 node scripts/install-unc.js

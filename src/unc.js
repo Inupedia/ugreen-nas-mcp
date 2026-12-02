@@ -12,11 +12,30 @@ const maxOutput = 512 * 1024;
 const knownEnv = ['PATH', 'SystemRoot', 'WINDIR', 'SystemDrive', 'TEMP', 'TMP', 'TMPDIR',
   'LANG', 'LC_ALL', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
 
-const cliUnavailable = () => new Problem('cli_unavailable', '无法启动官方 unc，请检查安装路径 / Cannot start unc.', 503);
+const cliUnavailable = (runtime = 'unc') => new Problem('cli_unavailable', runtime === 'ugreen-nas'
+  ? '无法启动 ugreen-nas。请安装 CLI 或设置 UGREEN_MCP_CLI_BIN / Cannot start ugreen-nas.'
+  : '无法启动官方 unc，请检查安装路径 / Cannot start unc.', 503);
 const unknownOutcome = () => new Problem('outcome_unknown',
   'CLI 调用超时，无法确认 NAS 端执行结果。请核对后再重试 / CLI timed out. Check the NAS before retrying.', 502);
 
-function binary() {
+function binary(runtime = 'unc') {
+  if (runtime === 'ugreen-nas') {
+    const override = process.env.UGREEN_MCP_CLI_BIN;
+    const name = windows ? 'ugreen-nas.cmd' : 'ugreen-nas';
+    if (override) {
+      if (!path.isAbsolute(override)) throw new Problem('cli_unavailable', 'UGREEN_MCP_CLI_BIN 必须是绝对路径。', 503);
+      return override;
+    }
+    const fallback = path.join(homedir(), '.local', 'bin', name);
+    if (existsSync(fallback)) return fallback;
+    for (const directory of (process.env.PATH ?? '').split(path.delimiter)) {
+      const clean = directory.replace(/^"(.*)"$/, '$1');
+      if (!path.isAbsolute(clean)) continue;
+      const candidate = path.join(clean, name);
+      if (existsSync(candidate)) return candidate;
+    }
+    throw cliUnavailable(runtime);
+  }
   const override = process.env.UGREEN_MCP_UNC_BIN;
   const fallback = path.join(homedir(), '.local', 'bin', executable);
   if (override) {
@@ -60,13 +79,16 @@ function childEnv(home, extra) {
     APPDATA: home, LOCALAPPDATA: home, ...extra };
 }
 
-function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, mutation = false }) {
+function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, mutation = false, runtime = 'unc' }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Problem('cancelled', '已取消 / Cancelled.'));
       return;
     }
-    const child = spawn(file, args, { cwd: home, env: childEnv(home, extra),
+    const nodeScript = runtime === 'ugreen-nas' && file.endsWith('.js');
+    const command = nodeScript ? process.execPath : file;
+    const commandArgs = nodeScript ? [file, ...args] : args;
+    const child = spawn(command, commandArgs, { cwd: home, env: childEnv(home, extra),
       shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const output = { stdout: [], stderr: [] };
     let size = 0;
@@ -90,7 +112,7 @@ function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, mu
     child.stdin.on('error', () => {});
     child.stdin.end(stdin);
     child.on('error', () => {
-      failure ??= cliUnavailable();
+      failure ??= cliUnavailable(runtime);
     });
     child.on('close', code => {
       clearTimeout(timer);
@@ -119,7 +141,7 @@ function parsed(result) {
   return data;
 }
 
-export function errorFor(result, data, mutation = false) {
+export function errorFor(result, data, mutation = false, runtime = 'unc') {
   const diagnostic = (result.stderr + '\n' + JSON.stringify(data ?? '')).slice(0, maxOutput);
   if (/scope_denied|permission.?denied|access not allowed|insufficient scope|scope.*(?:missing|required)|HTTP\s+403\b|Code\(1301\)|权限不足|未授权/i.test(diagnostic)) {
     const scope = diagnostic.match(/\/(?:ugidl\.)?[a-zA-Z]+\.[a-zA-Z]+\/[A-Za-z][A-Za-z0-9]+/);
@@ -138,20 +160,25 @@ export function errorFor(result, data, mutation = false) {
   if (mutation && /deadline[ _-]*exceeded|(?:operation|request|connection) timed out|i\/o timeout/i.test(diagnostic)) {
     return unknownOutcome();
   }
-  return new Problem('unc_failed', 'unc 调用失败。请检查设备连通性和命令权限 / unc call failed.', 502);
+  return new Problem('unc_failed', runtime === 'ugreen-nas'
+    ? 'ugreen-nas 调用失败。请检查设备连通性和命令权限 / CLI call failed.'
+    : 'unc 调用失败。请检查设备连通性和命令权限 / unc call failed.', 502);
 }
 
-function jsonResult(result, mutation) {
+function jsonResult(result, mutation, runtime = 'unc') {
   const data = parsed(result);
   if (result.code !== 0 || !data || typeof data !== 'object' || data.success === false
-      || (Array.isArray(data.items) && data.items.some(item => item.success === false))) throw errorFor(result, data, mutation);
+      || (Array.isArray(data.items) && data.items.some(item => item.success === false))) throw errorFor(result, data, mutation, runtime);
   return redact(data);
 }
 
-async function probeVersion(file) {
-  const result = await spawnUnc(file, ['version'], { home: privateDirectory(path.join(dataDir, 'probe')), deadline: 5000 });
-  const { version } = jsonResult(result);
-  const value = typeof version === 'string' ? version : 'unknown';
+async function probeVersion(file, runtime = 'unc') {
+  const result = await spawnUnc(file, ['version'], { home: privateDirectory(path.join(dataDir, 'probe')), deadline: 5000, runtime });
+  const data = jsonResult(result, false, runtime);
+  const value = typeof data.version === 'string' ? data.version : 'unknown';
+  if (runtime === 'ugreen-nas') {
+    return { version: value, baselineVersion, supported: data.runtime === 'ugreen-nas', runtime };
+  }
   return { version: value, baselineVersion, supported: await qualified(file, value) };
 }
 
@@ -171,18 +198,21 @@ export function loginCommand({ host, token }) {
   return { args, extra };
 }
 
-export function createUnc(homeFor = deviceHome) {
+export function createUnc(homeFor = deviceHome, options = {}) {
+  const runtime = options.runtime === 'ugreen-nas' ? 'ugreen-nas' : 'unc';
   let versionCheck;
   async function checkVersion() {
-    const file = binary();
+    const file = binary(runtime);
     const signature = await binarySignature(file);
     if (versionCheck?.signature !== signature) {
-      const probe = { signature, ready: probeVersion(file).then(async version => {
+      const probe = { signature, ready: probeVersion(file, runtime).then(async version => {
         if (await binarySignature(file) !== signature) {
-          throw new Problem('cli_changed', 'unc 在核验期间发生变更，请重试 / unc changed during verification. Retry.', 503);
+          throw new Problem('cli_changed', 'CLI 在核验期间发生变更，请重试 / CLI changed during verification. Retry.', 503);
         }
         if (!version.supported) {
-          throw new Problem('unsupported_cli', '当前 unc 未通过本项目兼容验证。请用项目安装器升级或回退 / Unqualified unc version.', 503);
+          throw new Problem('unsupported_cli', runtime === 'ugreen-nas'
+            ? 'UGREEN_MCP_CLI_BIN 不是 ugreen-nas。'
+            : '当前 unc 未通过本项目兼容验证。请用项目安装器升级或回退 / Unqualified unc version.', 503);
         }
       }).catch(error => {
         if (versionCheck === probe) versionCheck = undefined;
@@ -194,28 +224,28 @@ export function createUnc(homeFor = deviceHome) {
     return file;
   }
   return {
-    name: 'unc',
-    describe: () => cliVersion(),
+    name: runtime === 'ugreen-nas' ? 'cli' : 'unc',
+    describe: () => probeVersion(binary(runtime), runtime),
     async login(id, credentials) {
       const file = await checkVersion();
       const { args, extra } = loginCommand(credentials);
       const result = await spawnUnc(file, args, {
-        home: homeFor(id), deadline: 22000, extra,
+        home: homeFor(id), deadline: 22000, extra, runtime,
       });
-      jsonResult(result);
+      jsonResult(result, false, runtime);
     },
     async status(id, online) {
       const file = await checkVersion();
       const args = ['auth', 'status', '--format=json', '--timeout=12'];
       if (online) args.push('--check');
-      const result = await spawnUnc(file, args, { home: homeFor(id), deadline: 16000 });
-      const data = jsonResult(result);
+      const result = await spawnUnc(file, args, { home: homeFor(id), deadline: 16000, runtime });
+      const data = jsonResult(result, false, runtime);
       return { authenticated: data.authenticated === true };
     },
     async logout(id) {
       const file = await checkVersion();
-      const result = await spawnUnc(file, ['auth', 'logout', '--yes'], { home: homeFor(id), deadline: 6000 });
-      if (result.code !== 0) throw errorFor(result, parsed(result));
+      const result = await spawnUnc(file, ['auth', 'logout', '--yes'], { home: homeFor(id), deadline: 6000, runtime });
+      if (result.code !== 0) throw errorFor(result, parsed(result), false, runtime);
       if ((await this.status(id, false)).authenticated) {
         throw new Problem('logout_failed', 'CLI 仍保留有效的本地凭据 / CLI still has local credentials.', 502);
       }
@@ -230,11 +260,11 @@ export function createUnc(homeFor = deviceHome) {
         const command = [...tool.command, ...tool.build(args, file), '--format=json', '--timeout=25'];
         if (tool.approval || tool.mutation) command.push('--yes');
         const result = jsonResult(await spawnUnc(cli, command,
-          { home, signal, stdin: tool.stdin?.(args), mutation: tool.mutation }), tool.mutation);
+          { home, signal, stdin: tool.stdin?.(args), mutation: tool.mutation, runtime }), tool.mutation, runtime);
         if (tool.project === 'search' && result.data?.task_removed === false
             && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(result.data.task_id ?? '')) {
           const cleanup = await spawnUnc(cli, ['search', 'rm', result.data.task_id, '--timeout=4', '--format=json', '--yes'],
-            { home, deadline: 6000, signal }).catch(() => null);
+            { home, deadline: 6000, signal, runtime }).catch(() => null);
           result.data.task_removed = cleanup?.code === 0 && parsed(cleanup)?.success === true;
         }
         return result;

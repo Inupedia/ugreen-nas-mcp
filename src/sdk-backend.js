@@ -1,8 +1,11 @@
 import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { OpenCLIError, SDK_VERSION, UgreenNasClient, withRpcSignal } from '@inupedia/ugreen-nas-sdk';
+import * as sdk from '@inupedia/ugreen-nas-sdk';
 import { hash, Problem, deviceHome } from './settings.js';
 import { redact } from './unc.js';
+
+const { OpenCLIError, SDK_VERSION, UgreenNasClient } = sdk;
+const withRpcSignal = sdk.withRpcSignal ?? ((_signal, run) => run());
 
 const credentialName = 'sdk-credentials.json';
 const confirmed = { confirm: true };
@@ -204,9 +207,16 @@ const handlers = {
   nas_download_retry: (client, args) => client.download.retry([args.taskId]).then(ok),
   nas_download_rm: (client, args) => client.download.remove([args.taskId], confirmed).then(ok),
   nas_download_create: (client, args) => client.download.create(args.url, args.path).then(ok),
-  nas_app_ls: (client, args) => client.app.list(defined([
-    ['inst_only', args.installed], ['need_update_only', args.updateAvailable],
-  ])).then(ok),
+  nas_app_ls: async (client, args) => {
+    const listed = await client.app.list({
+      inst_only: args.installed === true,
+      need_update_only: args.updateAvailable === true,
+    });
+    if (args.installed !== true && Array.isArray(listed?.apps)) {
+      listed.apps = listed.apps.filter(app => app?.brief?.app_type !== 'APP_TYPE_THIRD_PARTY');
+    }
+    return ok(listed);
+  },
   nas_app_search: (client, args) => client.app.search(args.query).then(ok),
   nas_app_get: (client, args) => client.app.get(args.appId).then(ok),
   nas_app_status: (client, args) => client.app.status([args.appId]).then(ok),

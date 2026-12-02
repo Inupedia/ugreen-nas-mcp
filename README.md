@@ -17,8 +17,8 @@
 仓库为 https://github.com/Inupedia/ugreen-nas-mcp
 
 1. 阅读 README、docs/clients.md 和 docs/sdk-backend.md。检查 Node.js 和 npm。
-   执行 npm ci。默认后端是 @inupedia/ugreen-nas-sdk，不要安装官方 unc。
-2. 将 ugreen-nas 注册为 stdio MCP 服务。用 node 和 src/main.js 的
+   执行 npm ci。默认后端是进程内 SDK，不要安装官方 unc。
+2. 将 ugreen-nas-mcp 注册为 stdio MCP 服务。用 node 和 src/main.js 的
    本机绝对路径，以 direct 模式启动。保留其他 MCP 配置。
 3. 告诉我在哪里填写 UNC_NAS_URL 和 UNC_NAS_TOKEN。
    地址可以是 https://192.168.1.10:9443 或 https://ug.link/my-nas。
@@ -64,9 +64,16 @@ UNC_NAS_TOKEN = "在本机填写绿联访问令牌"
 
 重启客户端后调用 `nas_devices`，再用返回的设备 ID 调用 `nas_ctl_os_identity`。直连文件查询默认沿用 NAS 账号的目录权限，可选配本机目录白名单。
 
-## 可选的官方 unc 后端
+## 默认使用 SDK
 
-默认后端是原生 SDK。只有在明确需要对照官方 CLI 时才安装 `unc`，并设置 `UGREEN_MCP_BACKEND=unc`。失败的写入不会自动改用另一个后端重放。
+默认后端是 `@inupedia/ugreen-nas-sdk`，进程内调用，不启动官方 `unc`。只有显式设置 `UGREEN_MCP_BACKEND=unc` 时才用官方 CLI 兜底。一次调用选定一个后端；写入超时返回 `outcome_unknown`，不会自动改走 `unc` 再执行一次。
+
+```sh
+npm ci
+node src/main.js direct
+```
+
+已验证的 `unc` 兼容基准是 `0.1.61`。需要对照时：
 
 ```sh
 node scripts/install-unc.js
@@ -74,7 +81,7 @@ npm run verify:unc
 UGREEN_MCP_BACKEND=unc node src/main.js direct
 ```
 
-已验证的兼容基准是 `unc 0.1.61`。升级、回退和路径说明见 [安装与部署](docs/deployment.md#可选的官方-unc)。
+升级、回退和路径说明见 [安装与部署](docs/deployment.md#可选的官方-unc)。
 
 ## 可选的无界面网关
 

@@ -4,7 +4,9 @@ import { createUnc } from './unc.js';
 
 export function selectedBackend() {
   const value = (process.env.UGREEN_MCP_BACKEND ?? 'sdk').trim().toLowerCase();
-  if (value !== 'sdk' && value !== 'unc') throw new Error('UGREEN_MCP_BACKEND must be sdk or unc.');
+  if (value !== 'sdk' && value !== 'unc') {
+    throw new Error('UGREEN_MCP_BACKEND must be sdk or unc.');
+  }
   return value;
 }
 
