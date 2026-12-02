@@ -227,6 +227,7 @@ export function createUnc(homeFor = deviceHome, options = {}) {
     name: runtime === 'ugreen-nas' ? 'cli' : 'unc',
     describe: () => probeVersion(binary(runtime), runtime),
     async login(id, credentials) {
+      if (credentials.tlsMode === 'tofu') throw new Problem('invalid_tls_mode', 'TOFU requires the native SDK backend.');
       const file = await checkVersion();
       const { args, extra } = loginCommand(credentials);
       const result = await spawnUnc(file, args, {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { get } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -279,6 +280,21 @@ test('gateway through both MCP transports and authenticated administration', asy
   assert.equal(executions.length, 0);
   assert.equal((await call('nas_file_ls', { device: 'nas', path: '/volume1/Docs' })).data.success, true);
   assert.equal((await call('nas_search_title', { device: 'nas', path: '/volume1/Docs', query: 'report' })).data.items.length, 1);
+
+  const restrictions = { label: 'Monitor', devices: ['nas'], tools: ['nas_taskmgr_overview'] };
+  const adminCommand = spawn(process.execPath, ['src/main.js', 'admin', 'client', 'add-json'], {
+    env: { ...process.env, UGREEN_MCP_PORT: String(port), UGREEN_MCP_ADMIN_KEY: adminKey },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let output = '';
+  adminCommand.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+  adminCommand.stdin.end(JSON.stringify(restrictions));
+  assert.equal((await once(adminCommand, 'close'))[0], 0);
+  const monitor = await httpClient(JSON.parse(output).key);
+  assert.deepEqual((await monitor.listTools()).tools.map(tool => tool.name),
+    ['nas_devices', 'nas_request_status', 'nas_taskmgr_overview']);
+  assert.equal((await rpc(monitor)('nas_taskmgr_overview', { device: 'nas' })).data.success, true);
+  assert.equal((await rpc(monitor)('nas_file_tee', { device: 'nas', path: '/volume1/Docs/a.txt', content: 'fixture' })).data.code, 'denied');
 
   const stdio = new Client({ name: 'test-stdio', version: '1.0.0' });
   activeClients.push(stdio);

@@ -1,5 +1,6 @@
-import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import * as sdk from '@inupedia/ugreen-nas-sdk';
 import { hash, Problem, deviceHome } from './settings.js';
 import { redact } from './unc.js';
@@ -245,27 +246,42 @@ function credentialFile(home) {
 
 function readCredentials(home) {
   let parsed;
-  try { parsed = JSON.parse(readFileSync(credentialFile(home), 'utf8')); } catch { return undefined; }
-  if (!parsed || parsed.v !== 1 || typeof parsed.endpoint !== 'string' || typeof parsed.token !== 'string') return undefined;
-  return { endpoint: parsed.endpoint, token: parsed.token };
+  try {
+    parsed = JSON.parse(readFileSync(credentialFile(home), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw new Problem('credential_store', '设备凭据无法读取 / Cannot read device credentials.', 500);
+  }
+  if (!parsed || parsed.v !== 1 || typeof parsed.endpoint !== 'string' || typeof parsed.token !== 'string'
+      || (parsed.tlsMode !== undefined && !['strict', 'tofu'].includes(parsed.tlsMode))) {
+    throw new Problem('credential_store', '设备凭据格式无效 / Invalid device credential file.', 500);
+  }
+  return { endpoint: parsed.endpoint, token: parsed.token, tlsMode: parsed.tlsMode };
 }
 
 export function createSdkBackend(homeFor = deviceHome, options = {}) {
   const factory = options.clientFactory ?? (config => new UgreenNasClient({ ...config, timeoutMs: config.timeoutMs ?? 25_000 }));
   const clients = new Map();
 
-  function openClient(endpoint, token, timeoutMs) {
-    return factory({ endpoint, token, timeoutMs });
+  const fingerprintFor = ({ endpoint, token, tlsMode }) => hash(JSON.stringify([endpoint, token, tlsMode ?? 'strict']));
+  const savedFor = id => options.ephemeral ? undefined : readCredentials(homeFor(id));
+
+  function openClient(id, { endpoint, token, tlsMode }, timeoutMs) {
+    return factory({ endpoint, token, timeoutMs, tls: {
+      mode: tlsMode ?? 'strict',
+      ...(tlsMode === 'tofu' && { pinStorePath: options.pinStorePath ?? join(homeFor(id), 'tls-pins.json') }),
+    } });
   }
 
-  async function clientFor(id) {
-    const saved = readCredentials(homeFor(id));
-    if (!saved) throw new Problem('unauthenticated', '请授权或重新校验设备 / Authorize or revalidate the device.', 502);
-    const fingerprint = hash(saved.endpoint + '\n' + saved.token);
+  function clientFor(id) {
     const current = clients.get(id);
+    if (options.ephemeral && current) return current.client;
+    const saved = savedFor(id);
+    if (!saved) throw new Problem('unauthenticated', '请授权或重新校验设备 / Authorize or revalidate the device.', 502);
+    const fingerprint = fingerprintFor(saved);
     if (current?.fingerprint === fingerprint) return current.client;
+    const client = openClient(id, saved, 25_000);
     current?.client.close?.();
-    const client = openClient(saved.endpoint, saved.token, 25_000);
     clients.set(id, { fingerprint, client });
     return client;
   }
@@ -275,27 +291,34 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
     async describe() {
       return { backend: 'sdk', version: SDK_VERSION, supported: true, runtime: 'native' };
     },
-    async login(id, { host, token }) {
-      const client = openClient(host, token, 15_000);
+    async login(id, { host, token, tlsMode }) {
+      const saved = { endpoint: host, token, tlsMode };
+      const client = openClient(id, saved, 25_000);
       try {
         await client.ping();
+        if (!options.ephemeral) {
+          const home = homeFor(id);
+          const temp = join(home, randomUUID() + '.tmp');
+          try {
+            writeFileSync(temp, JSON.stringify({ v: 1, ...saved }) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+            renameSync(temp, credentialFile(home));
+          } finally {
+            rmSync(temp, { force: true });
+          }
+        }
       } catch (error) {
         client.close?.();
         throw problemFor(error, false);
       }
-      const file = credentialFile(homeFor(id));
-      writeFileSync(file, JSON.stringify({ v: 1, endpoint: host, token }) + '\n', { mode: 0o600 });
-      if (process.platform !== 'win32') chmodSync(file, 0o600);
       const previous = clients.get(id);
       if (previous?.client && previous.client !== client) previous.client.close?.();
-      clients.set(id, { fingerprint: hash(host + '\n' + token), client });
+      clients.set(id, { fingerprint: fingerprintFor(saved), client });
     },
     async status(id, online) {
-      const saved = readCredentials(homeFor(id));
-      if (!saved) return { authenticated: false };
+      if (!(options.ephemeral ? clients.has(id) : savedFor(id))) return { authenticated: false };
       if (!online) return { authenticated: true };
       try {
-        await (await clientFor(id)).ping();
+        await clientFor(id).ping();
         return { authenticated: true };
       } catch (error) {
         const problem = problemFor(error, false);
@@ -307,6 +330,7 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
       const current = clients.get(id);
       current?.client.close?.();
       clients.delete(id);
+      if (options.ephemeral) return;
       rmSync(credentialFile(homeFor(id)), { force: true });
       if (readCredentials(homeFor(id))) {
         throw new Problem('logout_failed', '本机仍保留 SDK 凭据 / SDK credentials are still stored.', 502);
@@ -315,7 +339,7 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
     async run(tool, args, signal) {
       if (signal?.aborted) throw cancelled();
       try {
-        return await dispatchSdkTool(await clientFor(args.device), tool, args, signal);
+        return await dispatchSdkTool(clientFor(args.device), tool, args, signal);
       } catch (error) {
         throw problemFor(error, Boolean(tool.mutation));
       }

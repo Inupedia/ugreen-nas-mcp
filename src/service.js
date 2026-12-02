@@ -54,7 +54,11 @@ export function createService(store, unc, now = Date.now) {
   const history = new Map();
   const busy = new Set();
   let inFlight = 0;
-  const getDevice = (client, id) => store.client(client)?.devices.includes(id) ? store.device(id) : undefined;
+  const hasTool = (client, tool) => !client.tools || client.tools.includes(tool);
+  const getDevice = (client, id, tool) => {
+    const grant = store.client(client);
+    return grant?.devices.includes(id) && (!tool || hasTool(grant, tool)) ? store.device(id) : undefined;
+  };
 
   function getRequest(id) {
     const key = requestId.parse(id);
@@ -102,7 +106,7 @@ export function createService(store, unc, now = Date.now) {
       result = { success: true, paths: entries.map(entry => entry?.value)
         .filter(value => pathAllowed(device, value) && within(value, args.path)) };
     }
-    if (!tool.mutation && !tool.approval && getDevice(client, device.id)?.revision !== device.revision) {
+    if (!tool.mutation && !tool.approval && getDevice(client, device.id, tool.id)?.revision !== device.revision) {
       throw new Problem('policy_changed', '调用期间访问权限已变更 / Access changed during this call.', 403);
     }
     return result;
@@ -123,11 +127,12 @@ export function createService(store, unc, now = Date.now) {
       return typeof unc.describe === 'function' ? unc.describe() : Promise.resolve({ backend: 'custom', supported: true });
     },
     listDevices(client) {
-      return store.snapshot().devices.filter(d => store.client(client)?.devices.includes(d.id))
+      const grant = store.client(client);
+      return store.snapshot().devices.filter(d => grant?.devices.includes(d.id))
         .map(d => ({ id: d.id, label: d.label, available: d.verified && d.enabled, allowedDirectories: d.pathIsolation ? d.roots : [],
           allowedTools: d.tools.filter(id => {
             const tool = catalog.get(id);
-            return (!tool.paths || hasPathPolicy(d)) && (!tool.downloadOrigin || d.downloadOrigins.length);
+            return hasTool(grant, id) && (!tool.paths || hasPathPolicy(d)) && (!tool.downloadOrigin || d.downloadOrigins.length);
           }) }));
     },
     toolNames(client) {
@@ -135,7 +140,7 @@ export function createService(store, unc, now = Date.now) {
     },
     async call(client, tool, raw, signal) {
       const args = tool.schema.parse(raw);
-      const device = getDevice(client, args.device);
+      const device = getDevice(client, args.device, tool.id);
       authorize(device, tool, args);
       unlocked(device.id);
       if (!tool.mutation && !tool.approval) return withExecutionSlot(() => execute(client, device, tool, args, signal));
@@ -163,7 +168,7 @@ export function createService(store, unc, now = Date.now) {
       const item = getRequest(id);
       if (!store.client(client) || item.client !== client) throw absent();
       if (item.state !== 'pending' && item.state !== 'running') {
-        const device = getDevice(client, item.device);
+        const device = getDevice(client, item.device, item.tool);
         const result = device?.verified && device.enabled && device.revision === item.revision ? item.result : undefined;
         return { state: item.state, result };
       }
@@ -182,7 +187,7 @@ export function createService(store, unc, now = Date.now) {
         return { state: item.state };
       }
       const tool = catalog.get(item.tool);
-      const device = getDevice(item.client, item.device);
+      const device = getDevice(item.client, item.device, item.tool);
       if (device?.revision !== item.revision) {
         finishRequest(item, 'invalidated');
         throw new Problem('conflict', '设备策略或客户端权限已变更，请重新申请 / Policy changed. Submit a new request.', 409);
@@ -204,22 +209,21 @@ export function createService(store, unc, now = Date.now) {
       return store.saveDevice(raw);
     },
     async removeDevice(id) {
-      await this.auth(id, 'logout');
-      store.removeDevice(id);
+      if (!store.device(id)) throw absent();
+      await exclusive(id, async () => {
+        store.setVerified(id, false);
+        await unc.logout(id);
+        store.removeDevice(id);
+      });
     },
     async auth(id, action, credentials) {
       if (!store.device(id)) throw absent();
       return exclusive(id, async () => {
         if (action === 'status') return unc.status(id, false);
         if (action === 'check') {
-          try {
-            const result = await unc.status(id, true);
-            if (result.authenticated !== store.device(id).verified) store.setVerified(id, result.authenticated);
-            return result;
-          } catch (error) {
-            if (store.device(id).verified) store.setVerified(id, false);
-            throw error;
-          }
+          const result = await unc.status(id, true);
+          if (result.authenticated !== store.device(id).verified) store.setVerified(id, result.authenticated);
+          return result;
         }
         store.setVerified(id, false);
         if (action === 'logout') { await unc.logout(id); return { authenticated: false }; }

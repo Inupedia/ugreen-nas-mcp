@@ -127,3 +127,18 @@ test('SDK credentials rotate in place and a rejected check does not select anoth
     await rm(home, { recursive: true, force: true });
   }
 });
+
+
+test('direct SDK sessions can authenticate without opening a credential directory', async () => {
+  const { client } = recordingClient();
+  const backend = createSdkBackend(() => assert.fail('Direct mode touched the credential store'), {
+    ephemeral: true,
+    clientFactory: () => client,
+  });
+  const identity = catalog.get('nas_ctl_os_identity');
+  await backend.login('nas', { host: 'https://nas.example:9443', token: 'ugpoa_v1.test' });
+  assert.equal((await backend.status('nas', true)).authenticated, true);
+  assert.equal((await backend.run(identity, { device: 'nas' })).success, true);
+  await backend.logout('nas');
+  assert.equal((await backend.status('nas', false)).authenticated, false);
+});

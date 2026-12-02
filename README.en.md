@@ -17,21 +17,19 @@ Use a local connection to inspect your NAS from your own client. Direct mode ser
 Requires Node.js 20.18+ and npm.
 
 ```sh
-git clone https://github.com/Inupedia/ugreen-nas-mcp.git
-cd ugreen-nas-mcp
-npm ci
+npm install -g @inupedia/ugreen-nas-mcp
 ```
 
-Register `ugreen-nas` in Codex's `config.toml`. Replace the absolute path to `src/main.js`, NAS address, and access token.
+Register `ugreen-nas` in Codex's `config.toml`. Fill in the NAS address and access token locally. Use the absolute executable path if the client cannot find the command on its PATH.
 
 ```toml
 [mcp_servers.ugreen-nas]
-command = "node"
-args = ["/absolute/path/to/ugreen-nas-mcp/src/main.js", "direct"]
+command = "ugreen-nas-mcp"
+args = ["direct"]
 
 [mcp_servers.ugreen-nas.env]
-UNC_NAS_URL = "https://ug.link/my-nas"
-UNC_NAS_TOKEN = "YOUR_UGREEN_ACCESS_TOKEN"
+UGREEN_NAS_URL = "https://ug.link/my-nas"
+UGREEN_NAS_TOKEN = "YOUR_UGREEN_ACCESS_TOKEN"
 ```
 
 Use a full UGREENlink URL, a LAN HTTPS address such as `https://192.168.1.10:9443`, or your custom domain. Create a token in **Profile → Local Account → Access and Authorization → Access Token**. [UGREEN access token guide](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/954)
@@ -50,10 +48,10 @@ NAS account permissions determine which directories can be read. Set `UGREEN_NAS
 ```text
 Set up UGREEN NAS MCP for this client.
 Repository: https://github.com/Inupedia/ugreen-nas-mcp
-Read README and docs/clients.md, clone the repository, and run npm ci.
+Read README and docs/clients.md, then run npm install -g @inupedia/ugreen-nas-mcp.
 Keep the existing client settings. Register ugreen-nas as a stdio server with
-node, the absolute path to src/main.js, and the direct argument.
-Show me where to set UNC_NAS_URL and UNC_NAS_TOKEN. I'll enter them locally.
+ugreen-nas-mcp direct.
+Show me where to set UGREEN_NAS_URL and UGREEN_NAS_TOKEN. I'll enter them locally.
 Once connected, call nas_devices and use the returned device ID with
 nas_ctl_os_identity. Report the verification results.
 ```
@@ -64,9 +62,9 @@ nas_ctl_os_identity. Report the verification results.
 
 Use the shared gateway to connect multiple NAS devices, grant access per client, or approve writes.
 
-Run `npm start` or `docker compose up --build -d`. The gateway serves Streamable HTTP locally at `http://127.0.0.1:3789/mcp` by default.
+Run `ugreen-nas-mcp serve` and use `ugreen-nas-mcp admin --help` for administration. The gateway serves Streamable HTTP locally at `http://127.0.0.1:3789/mcp` by default.
 
-1. **An administrator grants access.** Register devices, set directory and tool permissions, and issue each client its own key through the admin API.
+1. **An administrator grants access.** Register devices, set directory and tool permissions, and issue each client its own key using the admin CLI.
 2. **The client submits a request.** A write or sensitive read that requires approval returns an `approvalId`.
 3. **An administrator approves it.** The gateway executes the request, and the client retrieves the result with `nas_request_status`.
 

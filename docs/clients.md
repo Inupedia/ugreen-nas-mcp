@@ -2,7 +2,7 @@
 
 ## 直连方式
 
-启动命令为 `ugreen-nas-mcp direct`。从源码运行时使用 `node <绝对路径>/src/main.js direct`。向 stdio 进程传递 `UNC_NAS_URL` 与 `UNC_NAS_TOKEN`。默认使用进程内 SDK，不需要安装官方 `unc`。支持常规只读调用，由 NAS 按访问令牌和账号权限核验。写入和敏感读取使用下面的网关方式。
+启动命令为 `ugreen-nas-mcp direct`。从源码运行时使用 `node <绝对路径>/src/main.js direct`。向 stdio 进程传递 `UGREEN_NAS_URL` 与 `UGREEN_NAS_TOKEN`，也可使用 `UGREEN_NAS_UGLINK_ID` 代替 URL。已有的 `UNC_NAS_URL` 与 `UNC_NAS_TOKEN` 仍然可用。默认使用进程内 SDK，不需要安装官方 `unc`。支持常规只读调用，由 NAS 按访问令牌和账号权限核验。写入和敏感读取使用下面的网关方式。
 
 只有显式设置 `UGREEN_MCP_BACKEND=unc` 时才启动官方 CLI。失败的变更不会自动改用另一个后端再执行一次。
 

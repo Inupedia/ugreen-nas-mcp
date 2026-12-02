@@ -5,8 +5,9 @@ import { createBackend } from './backend.js';
 import { createService, failure } from './service.js';
 import { initAdminKey, openSettings } from './settings.js';
 import { keyName, mcpUrl } from './configuration.js';
-import { startStdio } from './mcp.js';
+import { identity, startStdio } from './mcp.js';
 import { direct } from './direct.js';
+import { admin } from './admin.js';
 
 async function serve() {
   const bind = process.env.UGREEN_MCP_BIND || '127.0.0.1';
@@ -20,13 +21,15 @@ async function serve() {
   const origins = new Set([...localHosts.map(host => 'http://' + host), publicEndpoint.origin]);
   const adminKey = initAdminKey();
   const store = await openSettings();
-  const service = createService(store, createBackend());
+  const backend = createBackend();
+  const service = createService(store, backend);
   const server = createHttp({ store, service, adminKey, hosts, origins, endpoint,
     serveAdmin: process.env.UGREEN_MCP_DISABLE_ADMIN !== '1' });
   try {
     server.listen(port, bind);
     await once(server, 'listening');
   } catch (error) {
+    backend.close?.();
     await store.release();
     throw error;
   }
@@ -36,6 +39,7 @@ async function serve() {
     if (closing) return;
     closing = true;
     server.close(async () => {
+      backend.close?.();
       await store.release();
       process.exit(0);
     });
@@ -48,6 +52,11 @@ async function main() {
   const [mode = 'serve', ...args] = process.argv.slice(2);
   if (mode === 'serve' && args.length === 0) return serve();
   if (mode === 'direct' && args.length === 0) return direct();
+  if (mode === 'admin') return admin(args);
+  if (['--version', '-v', '-V'].includes(mode) && args.length === 0) {
+    process.stdout.write(identity.version + '\n');
+    return;
+  }
   if (mode === 'admin-key' && args.length === 0) {
     process.stdout.write(initAdminKey() + '\n');
     return;
@@ -59,10 +68,10 @@ async function main() {
     return startStdio(url, key);
   }
   if (['--help', '-h', 'help'].includes(mode)) {
-    process.stdout.write('ugreen-nas-mcp direct | serve | admin-key | stdio [MCP URL]\n');
+    process.stdout.write('ugreen-nas-mcp direct | serve | admin <command> | admin-key | stdio [MCP URL]\n');
     return;
   }
-  throw new Error('Usage: ugreen-nas-mcp direct | serve | admin-key | stdio [MCP URL]');
+  throw new Error('Usage: ugreen-nas-mcp direct | serve | admin <command> | admin-key | stdio [MCP URL]');
 }
 
 main().catch(error => {

@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Stage with the repository NPM_TOKEN for npm maintainer approval
+        type: boolean
+        default: false
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Verify the installable tarball
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          tarball="$(npm pack --silent --pack-destination "$RUNNER_TEMP")"
+          npm install --prefix "$RUNNER_TEMP/install" --registry=https://registry.npmjs.org "$RUNNER_TEMP/$tarball"
+          test "$("$RUNNER_TEMP/install/node_modules/.bin/ugreen-nas-mcp" --version)" = "$version"
+          "$RUNNER_TEMP/install/node_modules/.bin/ugreen-nas-mcp" direct </dev/null
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - run: npm install --global npm@11.21.3
+      - name: Publish with npm Trusted Publishing
+        if: github.event_name != 'workflow_dispatch' || !inputs.stage
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [ "$(npm view "@inupedia/ugreen-nas-mcp@$version" version --prefer-online 2>/dev/null || true)" != "$version" ]; then
+            npm publish --access public
+          fi
+          for attempt in 1 2 3 4 5; do
+            if npm install --prefix "$RUNNER_TEMP/public" "@inupedia/ugreen-nas-mcp@$version" &&
+              test "$("$RUNNER_TEMP/public/node_modules/.bin/ugreen-nas-mcp" --version)" = "$version"; then exit 0; fi
+            if [ "$attempt" -lt 5 ]; then sleep 10; fi
+          done
+          exit 1
+      - name: Stage with npm token
+        if: github.event_name == 'workflow_dispatch' && inputs.stage
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::NPM_TOKEN is unavailable"; exit 1; fi
+          npm stage publish --access public
+          echo 'Approve the staged version in npm before running an anonymous install.'

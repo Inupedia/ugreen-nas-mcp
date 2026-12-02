@@ -24,6 +24,9 @@ export function privateDirectory(dir) {
   return dir;
 }
 
+const toolList = z.array(z.string().transform(canonicalToolId).refine(id => catalog.has(id))).max(catalog.size)
+  .transform(items => [...new Set(items)]);
+
 const deviceConfig = z.strictObject({
   id: deviceId,
   label: z.string().trim().min(1).max(80).regex(/^[^\p{C}]+$/u),
@@ -31,8 +34,7 @@ const deviceConfig = z.strictObject({
   pathIsolation: z.boolean().default(false),
   roots: z.array(nasPath).max(32).default([]).transform(items => [...new Set(items)]),
   downloadOrigins: z.array(downloadOrigin).max(16).default([]).transform(items => [...new Set(items)]),
-  tools: z.array(z.string().transform(canonicalToolId).refine(id => catalog.has(id))).max(catalog.size)
-    .default(defaults).transform(items => [...new Set(items)]),
+  tools: toolList.default(defaults),
 });
 const storedDevice = deviceConfig.extend({
   // Accept the retired browser authorization field when loading older gateway settings.
@@ -41,6 +43,7 @@ const storedDevice = deviceConfig.extend({
 const storedClient = z.strictObject({
   id: z.uuid(), label: z.string().trim().min(1).max(80), digest: z.string().regex(/^[a-f0-9]{64}$/),
   devices: z.array(deviceId).min(1).max(32),
+  tools: toolList.optional(),
 });
 const stateSchema = z.strictObject({
   version: z.literal(1), devices: z.array(storedDevice).max(32), clients: z.array(storedClient).max(32),
@@ -104,7 +107,7 @@ export async function openSettings() {
       release,
       snapshot: () => ({
         devices: state.devices,
-        clients: state.clients.map(({ id, label, devices }) => ({ id, label, devices })),
+        clients: state.clients.map(({ digest, ...client }) => client),
       }),
       device: id => state.devices.find(device => device.id === id),
       client: id => state.clients.find(client => client.id === id),
@@ -131,7 +134,7 @@ export async function openSettings() {
       },
       addClient(raw) {
         const input = z.strictObject({ label: z.string().trim().min(1).max(80).regex(/^[^\p{C}]+$/u),
-          devices: z.array(deviceId).min(1).max(32).transform(items => [...new Set(items)]) }).parse(raw);
+          devices: z.array(deviceId).min(1).max(32).transform(items => [...new Set(items)]), tools: toolList.optional() }).parse(raw);
         if (state.clients.length >= 32) throw new Problem('capacity', '客户端数量已达上限 / Client limit reached.');
         if (input.devices.some(id => !this.device(id))) throw absent();
         const key = secret();

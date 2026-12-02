@@ -58,17 +58,20 @@ export const credentials = z.strictObject({
       || /:443\/?$/.test(raw));
   }),
   token: z.string().min(12).max(8192).regex(/^ugpoa_v1\.[A-Za-z0-9._~+/=-]+$/),
+  tlsMode: z.enum(['strict', 'tofu']).optional(),
 });
 
 export function directCredentials(env) {
   const legacyHost = env.UNC_NAS_URL?.trim();
   const legacyToken = env.UNC_NAS_TOKEN?.trim();
-  if (legacyHost || legacyToken) return credentials.safeParse({ host: legacyHost, token: legacyToken });
+  const tlsMode = env.UGREEN_NAS_TLS_MODE?.trim() || undefined;
+  if (legacyHost || legacyToken) return credentials.safeParse({ host: legacyHost, token: legacyToken, ...(tlsMode && { tlsMode }) });
 
   const linkId = env.UGREEN_NAS_UGLINK_ID?.trim();
   const shortUrl = linkId && /^[A-Za-z0-9_-]+$/.test(linkId) ? 'https://ug.link/' + linkId : undefined;
   return credentials.safeParse({
     host: env.UGREEN_NAS_URL?.trim() || shortUrl,
     token: env.UGREEN_NAS_TOKEN?.trim(),
+    ...(tlsMode && { tlsMode }),
   });
 }

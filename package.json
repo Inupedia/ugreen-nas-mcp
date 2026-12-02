@@ -1,9 +1,10 @@
 {
   "name": "@inupedia/ugreen-nas-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Policy-controlled MCP server for UGREEN NAS. The SDK is the default backend; official unc is an explicit fallback.",
   "type": "module",
   "license": "MIT",
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org" },
   "engines": {
     "node": ">=20.18"
   },

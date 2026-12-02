@@ -10,6 +10,6 @@ export function selectedBackend() {
   return value;
 }
 
-export function createBackend(homeFor = deviceHome) {
-  return selectedBackend() === 'unc' ? createUnc(homeFor) : createSdkBackend(homeFor);
+export function createBackend(homeFor = deviceHome, sdkOptions) {
+  return selectedBackend() === 'unc' ? createUnc(homeFor) : createSdkBackend(homeFor, sdkOptions);
 }

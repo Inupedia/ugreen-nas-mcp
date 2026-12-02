@@ -36,6 +36,11 @@ export async function direct() {
   const backend = createBackend(() => {
     profile ??= mkdtempSync(path.join(privateDirectory(dataDir), 'direct-'));
     return profile;
+  }, {
+    ephemeral: true,
+    ...(input.success && input.data.tlsMode === 'tofu' && {
+      pinStorePath: path.join(privateDirectory(dataDir), 'direct-tls-pins.json'),
+    }),
   });
   process.once('exit', cleanup);
   const service = createService({
@@ -50,7 +55,7 @@ export async function direct() {
     if (device.verified) return;
     login ??= (async () => {
       await backend.login(deviceId, input.data);
-      if (!(await backend.status(deviceId, true)).authenticated) {
+      if (!(await backend.status(deviceId, backend.name !== 'sdk')).authenticated) {
         throw new Problem('unauthenticated', '绿联 NAS 未接受访问令牌。请检查地址、令牌和有效期。');
       }
       device.verified = true;

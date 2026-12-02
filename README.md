@@ -17,21 +17,19 @@
 需要 Node.js 20.18+ 和 npm。
 
 ```sh
-git clone https://github.com/Inupedia/ugreen-nas-mcp.git
-cd ugreen-nas-mcp
-npm ci
+npm install -g @inupedia/ugreen-nas-mcp
 ```
 
-在 Codex 的 `config.toml` 注册 `ugreen-nas`。替换 `src/main.js` 的绝对路径、NAS 地址和访问令牌。
+在 Codex 的 `config.toml` 注册 `ugreen-nas`。在本机填写 NAS 地址和访问令牌。若客户端的 PATH 找不到命令，填入已安装命令的绝对路径。
 
 ```toml
 [mcp_servers.ugreen-nas]
-command = "node"
-args = ["/absolute/path/to/ugreen-nas-mcp/src/main.js", "direct"]
+command = "ugreen-nas-mcp"
+args = ["direct"]
 
 [mcp_servers.ugreen-nas.env]
-UNC_NAS_URL = "https://ug.link/my-nas"
-UNC_NAS_TOKEN = "在本机填写绿联访问令牌"
+UGREEN_NAS_URL = "https://ug.link/my-nas"
+UGREEN_NAS_TOKEN = "在本机填写绿联访问令牌"
 ```
 
 地址可用完整 UGREENlink 短链、局域网 HTTPS 地址（如 `https://192.168.1.10:9443`）或自定义域名。在绿联云的「个人中心 → 本地账号 → 访问与授权 → 访问令牌」创建令牌。[绿联访问令牌指南](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/954)
@@ -50,9 +48,8 @@ NAS 账户权限决定可读目录。可用 `UGREEN_NAS_ROOTS` 进一步限制 M
 ```text
 请为当前客户端配置 UGREEN NAS MCP。
 仓库：https://github.com/Inupedia/ugreen-nas-mcp
-阅读 README 和 docs/clients.md，克隆仓库后运行 npm ci。
-保留已有配置，用 node 和 src/main.js 的绝对路径注册 stdio 服务 ugreen-nas，
-参数为 direct。告诉我在哪里填写 UNC_NAS_URL 和 UNC_NAS_TOKEN，我会在本机填写。
+阅读 README 和 docs/clients.md，然后运行 npm install -g @inupedia/ugreen-nas-mcp。
+保留已有配置，用 ugreen-nas-mcp direct 注册 stdio 服务 ugreen-nas。告诉我在哪里填写 UGREEN_NAS_URL 和 UGREEN_NAS_TOKEN，我会在本机填写。
 接通后调用 nas_devices，再用返回的设备 ID 调用 nas_ctl_os_identity，报告验证结果。
 ```
 
@@ -62,9 +59,9 @@ NAS 账户权限决定可读目录。可用 `UGREEN_NAS_ROOTS` 进一步限制 M
 
 需要连接多台 NAS、为不同客户端分配权限或审批写入时，使用共享网关。
 
-运行 `npm start` 或 `docker compose up --build -d`。网关默认在本机提供 Streamable HTTP，地址为 `http://127.0.0.1:3789/mcp`。
+运行 `ugreen-nas-mcp serve`，再用 `ugreen-nas-mcp admin --help` 查看管理命令。网关默认在本机提供 Streamable HTTP，地址为 `http://127.0.0.1:3789/mcp`。
 
-1. **管理员分配权限。** 通过管理 API 登记设备，设置可访问的目录与工具，再给各客户端签发独立密钥。
+1. **管理员分配权限。** 使用管理命令登记设备，设置可访问的目录与工具，再给各客户端签发独立密钥。
 2. **客户端提交申请。** 需要审批的写入或敏感读取会返回 `approvalId`。
 3. **管理员审批。** 批准后网关执行，客户端用 `nas_request_status` 查询结果。
 

@@ -5,8 +5,8 @@
 需要 Node.js 20.18+ 和 npm。默认后端是 npm 上的 `@inupedia/ugreen-nas-sdk`，安装和启动都不需要官方 `unc`。
 
 ```sh
-npm ci
-node src/main.js direct
+npm install -g @inupedia/ugreen-nas-mcp
+ugreen-nas-mcp --version
 ```
 
 后端选择、凭据和已知差异见 [原生 SDK 后端](sdk-backend.md)。
@@ -49,7 +49,7 @@ npm run rollback:unc -- <目录>
 
 ### 更新 MCP 包
 
-从源码使用时更新到目标项目版本，然后运行 `npm ci`。从 npm 安装包使用时，用 `npm install -g <新版包路径>` 替换当前版本。Windows 私有前缀安装继续用 `npm install --prefix <原安装目录> <新版包路径>`，保留 Codex 中已有的命令和环境变量。需要回退 MCP 包时，用同样的方法安装上一份包。
+从源码使用时更新到目标项目版本，然后运行 `npm ci`。从 npm 安装包使用时，用 `npm install -g @inupedia/ugreen-nas-mcp@<版本>` 替换当前版本。Windows 私有前缀安装继续用 `npm install --prefix <原安装目录> @inupedia/ugreen-nas-mcp@<版本>`，保留 Codex 中已有的命令和环境变量。需要回退 MCP 包时，用同样的方法安装上一份包。
 
 MCP 包更新了命令契约时，非基准版 CLI 需要按上面的步骤重新核验。项目 CI 定期在 Windows、Linux 和 macOS 检查官方最新稳定版，发现契约漂移时由维护者修改映射和测试，再更新基准。CI 不会替用户升级本机安装。
 
@@ -57,17 +57,29 @@ MCP 包更新了命令契约时，非基准版 CLI 需要按上面的步骤重�
 
 设 `UNC_NAS_URL` 为带端口的局域网 HTTPS 地址、设备 DDNS 地址或完整的 `https://ug.link/<ID>`。设 `UNC_NAS_TOKEN` 为在绿联云「个人中心 → 本地账号 → 访问与授权 → 访问令牌」创建的访问令牌。按需选择权限，保存后从新进程启动客户端。SDK 直接接受上述地址，并在使用 UGREENlink 短链接时自行解析中继。 [绿联访问令牌指南](https://support.ugnas.com/knowledgecenter/detail/article/zh-CN/954)
 
-直连每个进程使用隔离的凭据目录。默认按 NAS 账号权限读目录。需要更窄范围时，设置 `UGREEN_NAS_ROOTS` 为 NAS 绝对路径数组的 JSON 文本。
+原生直连的令牌只保留在进程内存中。默认按 NAS 账号权限读目录。需要更窄范围时，设置 `UGREEN_NAS_ROOTS` 为 NAS 绝对路径数组的 JSON 文本。
 
 ## 无界面网关
 
 ```sh
-npm start
-# 另一个终端查看本机网关管理密钥
-node src/main.js admin-key
+ugreen-nas-mcp serve
 ```
 
 默认监听 `127.0.0.1:3789`。管理员使用 JSON API 和请求头 `X-Admin-Key`，客户端使用 `/mcp` 和单独签发的 Bearer 密钥。直连模式只需 NAS 令牌，无需网关密钥。
+
+在另一个终端执行以下命令。登录前通过本机环境设置 `UGREEN_NAS_URL`（或 `UGREEN_NAS_UGLINK_ID`）和 `UGREEN_NAS_TOKEN`。
+
+```sh
+printf '%s\n' '{"id":"home","label":"Home NAS"}' | ugreen-nas-mcp admin device save
+ugreen-nas-mcp admin device login home
+ugreen-nas-mcp admin client add Codex home
+ugreen-nas-mcp admin config codex http
+ugreen-nas-mcp admin approvals
+```
+
+对其他 NAS 使用不同设备 ID 逐台登记。将签发时返回的 `key` 保存到对应 MCP 客户端的 `UGREEN_MCP_KEY`。为客户端进一步缩小工具范围时，使用 `admin client add-json`，通过标准输入提供 `{"label":"Monitor","devices":["home"],"tools":["nas_taskmgr_overview"]}`。实际权限取设备策略与客户端工具列表的交集。省略客户端工具列表时沿用设备策略。使用 `admin client revoke <ID>` 撤销旧密钥。
+
+局域网自签名证书可用 `UGREEN_NAS_TLS_MODE=tofu`（默认 `strict`）。网关登录 API 对应字段为 `"tlsMode":"tofu"`。首次连接应在可信网络完成。证书变化后，核对新证书再更新或移除相应设备目录的 `tls-pins.json`，直连使用数据目录下的 `direct-tls-pins.json`。网关原生 SDK 将保存的令牌放在权限受限的数据目录，Windows 由部署者管理目录 ACL。
 
 | 方法和路径 | 用途 |
 | --- | --- |
@@ -103,6 +115,7 @@ Invoke-RestMethod 'http://127.0.0.1:3789/api/state' -Headers $headers
 | `UGREEN_MCP_BIND` / `UGREEN_MCP_PORT` | 默认 `127.0.0.1` / `3789` |
 | `UGREEN_MCP_PUBLIC_URL` | 远程 HTTPS `/mcp` 地址。默认本机 HTTP |
 | `UGREEN_MCP_DISABLE_ADMIN` | `1` 关闭管理 API |
+| `UGREEN_MCP_ADMIN_KEY` | 管理命令使用的密钥。省略时读取本机数据目录中的 `admin.key` |
 | `UGREEN_MCP_KEY` | 访问网关的客户端密钥 |
 
 远程 MCP 只在 HTTPS 反向代理上转发精确路径 `/mcp`，保留 `Host` 与 `Authorization`。管理 API 只走本机或受信任的管理网络。生产使用专用系统账号和受限的数据目录，Windows 自定义路径应核对 NTFS ACL。网关路径策略使用规范绝对路径、目录白名单和 NAS ACL，避免给代理开放能力过宽的账号。下载管理的出口和重定向由 NAS 下载服务处理，网关要求使用已批准的 HTTPS 来源。完整工具约束见 [工具与权限](tools.md)。
