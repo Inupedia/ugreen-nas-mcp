@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { catalog } from '../src/catalog.js';
 import { versionPattern } from '../src/unc-release.js';
 
-const sample = {
+export const contractSample = {
   device: 'contract', path: '/volume1/Fixture/example.txt', source: '/volume1/Fixture/example.txt',
   destination: '/volume1/Fixture/new.txt', content: 'test', mode: 'append', quotaMb: 128, base64: 'dGVzdA==',
   name: 'fixture', color: '#224466', tagId: '1001', taskId: '1010', pattern: '*.txt', query: 'example',
@@ -60,7 +60,7 @@ export function verifyUnc(binary, expectedVersion) {
     for (const tool of catalog.values()) {
       try {
         assert.ok(inventory.includes(tool.command.join(' ')) || tool.id === 'nas_doctor', 'missing official command');
-        const args = tool.schema.parse(Object.fromEntries(Object.keys(tool.schema.shape).map(key => [key, sample[key]])));
+        const args = tool.schema.parse(Object.fromEntries(Object.keys(tool.schema.shape).map(key => [key, contractSample[key]])));
         const argv = tool.build(args, path.join(home, 'upload.bin'));
         assertFlags(tool.command, argv.filter(arg => arg.startsWith('-')));
         if (tool.id !== 'nas_doctor') {
