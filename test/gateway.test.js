@@ -15,7 +15,7 @@ const { catalog, canonicalPath, defaults } = await import('../src/catalog.js');
 const { openSettings, initAdminKey, Problem } = await import('../src/settings.js');
 const { createService } = await import('../src/service.js');
 const { createHttp } = await import('../src/http.js');
-const { clientConfig, credentials, mcpUrl } = await import('../src/configuration.js');
+const { clientConfig, credentials, directCredentials, mcpUrl } = await import('../src/configuration.js');
 const { errorFor, loginCommand, redact } = await import('../src/unc.js');
 
 test('canonical paths and typed builders reject path and option ambiguity', () => {
@@ -81,6 +81,17 @@ test('only write timeouts produce an unknown NAS outcome', () => {
   assert.equal(errorFor(result, { error: 'PermissionDenied (HTTP 403)' }, true).code, 'nas_denied');
 });
 
+test('direct credentials accept native CLI settings without mixing credential pairs', () => {
+  const token = 'ugpoa_v1.TestFixture';
+  const native = { UGREEN_NAS_TOKEN: token, UGREEN_NAS_UGLINK_ID: 'test-nas' };
+  assert.deepEqual(directCredentials(native).data, { host: 'https://ug.link/test-nas', token });
+  const host = 'https://192.168.1.4:9443';
+  assert.deepEqual(directCredentials({ ...native, UGREEN_NAS_URL: host }).data, { host, token });
+  assert.equal(directCredentials({ ...native, UGREEN_NAS_UGLINK_ID: 'test-nas/' }).success, false);
+  assert.equal(directCredentials({ ...native, UNC_NAS_URL: host }).success, false);
+  assert.deepEqual(directCredentials({ ...native, UNC_NAS_URL: host, UNC_NAS_TOKEN: token }).data, { host, token });
+});
+
 test('direct stdio reports missing settings and offers read-only tools when configured', async () => {
   const probe = async (env, check) => {
     const client = new Client({ name: 'direct-test', version: '1.0.0' });
@@ -101,12 +112,17 @@ test('direct stdio reports missing settings and offers read-only tools when conf
     const names = (await client.listTools()).tools.map(t => t.name);
     assert.deepEqual(names, ['nas_devices', ...[...catalog.values()].filter(tool => !tool.approval && !tool.mutation).map(tool => tool.id)]);
     assert.ok(names.includes('nas_file_ls') && names.includes('nas_app_ls'));
+    assert.ok(names.every(name => /^[A-Za-z0-9_.-]+$/.test(name)));
     const denied = await client.callTool({ name: 'nas_file_tee', arguments: { device: 'nas', path: '/volume1/Docs/a.txt', content: 'a' } });
     assert.equal(denied.isError, true);
     assert.equal(JSON.parse(denied.content[0].text).code, 'denied');
   });
   await probe({ ...credentials, UGREEN_NAS_TOOLS: 'nas_app_ls' }, async client => {
     assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['nas_devices', ...defaults, 'nas_app_ls']);
+  });
+  await probe({ UGREEN_NAS_TOKEN: credentials.UNC_NAS_TOKEN, UGREEN_NAS_UGLINK_ID: 'test-nas',
+    UGREEN_NAS_TOOLS: 'nas_file_tag_file get' }, async client => {
+    assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['nas_devices', ...defaults, 'nas_file_tag_file_get']);
   });
   const { authorize } = await import('../src/service.js');
   const file = catalog.get('nas_file_ls');
@@ -249,10 +265,11 @@ test('gateway through both MCP transports and authenticated administration', asy
 
   const policy = { id: 'nas', label: 'NAS 一', enabled: true, pathIsolation: true, roots: ['/volume1/Docs'],
     downloadOrigins: ['https://downloads.example.com/'],
-    tools: [...defaults, 'nas_file_ls', 'nas_file_tee', 'nas_search_title', 'nas_file_mv', 'nas_file_rm', 'nas_download_create'] };
+    tools: [...defaults, 'nas_file_ls', 'nas_file_tee', 'nas_search_title', 'nas_file_mv', 'nas_file_rm', 'nas_download_create',
+      'nas_file_tag_file get'] };
   await admin('devices', { ...policy, pathIsolation: false });
   assert.equal((await call('nas_file_ls', { device: 'nas', path: '/volume1/Docs' })).data.code, 'path_policy');
-  await admin('devices', policy);
+  assert.ok((await (await admin('devices', policy)).json()).tools.includes('nas_file_tag_file_get'));
   assert.equal((await call('nas_file_ls', { device: 'nas', path: '/volume1/DocsSibling' })).data.code, 'out_of_scope');
   assert.equal((await call('nas_file_mv', { device: 'nas', source: '/volume1/Docs/a', destination: '/volume1/Private/b' })).data.code, 'out_of_scope');
   assert.equal((await call('nas_file_rm', { device: 'nas', path: '/volume1/Docs' })).data.code, 'protected_root');
@@ -326,6 +343,11 @@ test('gateway through both MCP transports and authenticated administration', asy
   assert.equal((await (await admin('approvals/' + retryable, { approved: true })).json()).state, 'unknown');
   assert.equal((await call('nas_request_status', { approvalId: retryable })).data.result.code, 'outcome_unknown');
   assert.equal((await admin('approvals/' + retryable, { approved: true })).status, 409);
+
+  for (const name of ['nas_file_tag_file_get', 'nas_file_tag_file get']) {
+    assert.equal((await call(name, { device: 'nas', path: '/volume1/Docs/a.txt' })).data.success, true);
+    assert.equal(executions.at(-1).tool, 'nas_file_tag_file_get');
+  }
 
   assert.equal((await admin('devices/nas/link', {})).status, 404);
   assert.equal((await admin('devices/nas/logout', {})).status, 200);

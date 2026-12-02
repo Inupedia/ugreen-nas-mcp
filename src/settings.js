@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, statSync } 
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import lockfile from 'proper-lockfile';
 import { z } from 'zod';
-import { catalog, defaults, deviceId, downloadOrigin, nasPath } from './catalog.js';
+import { canonicalToolId, catalog, defaults, deviceId, downloadOrigin, nasPath } from './catalog.js';
 
 export const dataDir = path.resolve(process.env.UGREEN_MCP_DATA_DIR ??
   (process.platform === 'win32'
@@ -31,7 +31,7 @@ const deviceConfig = z.strictObject({
   pathIsolation: z.boolean().default(false),
   roots: z.array(nasPath).max(32).default([]).transform(items => [...new Set(items)]),
   downloadOrigins: z.array(downloadOrigin).max(16).default([]).transform(items => [...new Set(items)]),
-  tools: z.array(z.string().refine(id => catalog.has(id))).max(catalog.size)
+  tools: z.array(z.string().transform(canonicalToolId).refine(id => catalog.has(id))).max(catalog.size)
     .default(defaults).transform(items => [...new Set(items)]),
 });
 const storedDevice = deviceConfig.extend({

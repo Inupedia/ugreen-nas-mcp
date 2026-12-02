@@ -1,24 +1,21 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { catalog, defaults, nasPath } from './catalog.js';
-import { credentials } from './configuration.js';
+import { canonicalToolId, catalog, defaults, nasPath } from './catalog.js';
+import { directCredentials } from './configuration.js';
 import { startDirectStdio } from './mcp.js';
 import { createService, failure } from './service.js';
 import { dataDir, privateDirectory, Problem } from './settings.js';
 import { createBackend } from './backend.js';
 
-const setup = '请在 MCP 配置中填写 UNC_NAS_URL 和 UNC_NAS_TOKEN，然后重启客户端。';
+const setup = '请设置 UGREEN_NAS_TOKEN 和 UGREEN_NAS_URL 或 UGREEN_NAS_UGLINK_ID，也可使用 UNC_NAS_URL 和 UNC_NAS_TOKEN，然后重启客户端。';
 const deviceId = 'nas';
 const client = { id: 'direct', devices: [deviceId] };
 const ordinaryReads = [...catalog.values()].filter(tool => !tool.approval && !tool.mutation).map(tool => tool.id);
 
 export async function direct() {
-  const input = credentials.safeParse({
-    host: process.env.UNC_NAS_URL?.trim(),
-    token: process.env.UNC_NAS_TOKEN?.trim(),
-  });
-  const allowed = (process.env.UGREEN_NAS_TOOLS ?? '').split(',').map(id => id.trim()).filter(Boolean);
+  const input = directCredentials(process.env);
+  const allowed = (process.env.UGREEN_NAS_TOOLS ?? '').split(',').map(id => canonicalToolId(id.trim())).filter(Boolean);
   const roots = z.array(nasPath).max(32).parse(process.env.UGREEN_NAS_ROOTS ? JSON.parse(process.env.UGREEN_NAS_ROOTS) : []);
   const tools = allowed.length ? [...new Set([...defaults, ...allowed])] : ordinaryReads;
   for (const name of tools) {
@@ -31,12 +28,12 @@ export async function direct() {
     pathIsolation: roots.length > 0, useNasAcl: roots.length === 0, roots, tools };
   let profile;
   const cleanup = () => {
-    unc.close?.();
+    backend.close?.();
     if (profile) {
       try { rmSync(profile, { recursive: true, force: true }); } catch { /* Do not disclose private paths on shutdown. */ }
     }
   };
-  const unc = createBackend(() => {
+  const backend = createBackend(() => {
     profile ??= mkdtempSync(path.join(privateDirectory(dataDir), 'direct-'));
     return profile;
   });
@@ -45,15 +42,15 @@ export async function direct() {
     client: id => id === client.id ? client : undefined,
     device: id => id === deviceId ? device : undefined,
     snapshot: () => ({ devices: [device], clients: [client] }),
-  }, unc);
+  }, backend);
 
   let login;
   async function ready() {
     if (!input.success) throw new Problem('setup_required', setup);
     if (device.verified) return;
     login ??= (async () => {
-      await unc.login(deviceId, input.data);
-      if (!(await unc.status(deviceId, true)).authenticated) {
+      await backend.login(deviceId, input.data);
+      if (!(await backend.status(deviceId, true)).authenticated) {
         throw new Problem('unauthenticated', '绿联 NAS 未接受访问令牌。请检查地址、令牌和有效期。');
       }
       device.verified = true;

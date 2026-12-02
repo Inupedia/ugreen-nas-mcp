@@ -20,6 +20,8 @@ UNC_NAS_TOKEN = "在本机填写绿联访问令牌"
 
 需要进一步限制目录时，设置 `UGREEN_NAS_ROOTS` 为 NAS 绝对路径数组的 JSON 文本。旧配置的 `UGREEN_NAS_TOOLS` 如果有值，会继续以六项诊断和显式配置的工具组成小目录。配置后重启客户端，先调用 `nas_devices` 获取设备 ID。
 
+用 `ugreen-nas mcp direct` 启动时，可以直接传入 CLI 的 `UGREEN_NAS_TOKEN`，地址用 `UGREEN_NAS_URL` 或 `UGREEN_NAS_UGLINK_ID`。如需显式指定服务入口，将 `UGREEN_NAS_MCP_ENTRY` 设为本项目 `src/main.js` 的绝对路径。若设置了 `UNC_NAS_URL` 或 `UNC_NAS_TOKEN`，MCP 使用这组变量，地址和令牌须成对提供。
+
 [Codex MCP 参考](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ## 通过网关接入

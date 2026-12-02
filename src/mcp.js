@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { catalog } from './catalog.js';
+import { canonicalToolId, catalog } from './catalog.js';
 import { failure } from './service.js';
 import { Problem } from './settings.js';
 
@@ -50,7 +50,7 @@ function registerTools(service, clientId, approvals = true) {
         const { approvalId } = z.strictObject({ approvalId: z.uuid() }).parse(params.arguments);
         return result(service.status(clientId, approvalId));
       }
-      const tool = catalog.get(params.name);
+      const tool = catalog.get(canonicalToolId(params.name));
       if (!tool) throw new Problem('unknown_tool', '工具不存在 / Unknown tool.', 404);
       return result(await service.call(clientId, tool, params.arguments, extra.signal));
     } catch (error) { return errorResult(error); }

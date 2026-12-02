@@ -46,7 +46,7 @@ const mutation = { mutation: true, ...paths };
 const twoPaths = { paths: ['source', 'destination'], mutation: true };
 const confirm = { mutation: true };
 const sensitive = { approval: true };
-const fileQuery = (name, label, opts = {}) => add('file', 'file_' + name.replace(' ', '_'), label,
+const fileQuery = (name, label, opts = {}) => add('file', 'file_' + name.replaceAll(' ', '_'), label,
   'file ' + name, { path: nasPath }, a => [a.path], { ...paths, ...opts });
 
 add('system', 'doctor', '检查设备连通性、固件、套件和开放方法兼容性 / Diagnose device compatibility', 'doctor', {}, () => ['--offline']);
@@ -168,6 +168,7 @@ add('app', 'app_install', '请求在指定存储卷安装应用，不自动启�
   a => [a.appId, '--path=' + a.volume, '--no-start'], confirm);
 
 export const catalog = new Map(tools.map(tool => [tool.id, tool]));
+export const canonicalToolId = id => id === 'nas_file_tag_file get' ? 'nas_file_tag_file_get' : id;
 export const defaults = ['nas_doctor', 'nas_ctl_os_identity', 'nas_taskmgr_overview',
   'nas_storage_disk_ls', 'nas_storage_pool_ls', 'nas_storage_volume_ls'];
 export const publicCatalog = tools.map(({ id, category, description, command, mutation, approval, paths: allowedPaths, downloadOrigin: origin }) =>

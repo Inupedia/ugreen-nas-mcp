@@ -42,7 +42,7 @@
 | `nas_file_tag_get` | `unc file tag get` | 只读 | 关闭 | — |
 | `nas_file_tag_add` | `unc file tag add` | 审批写入 | 关闭 | — |
 | `nas_file_tag_delete` | `unc file tag delete` | 审批写入 | 关闭 | — |
-| `nas_file_tag_file get` | `unc file tag file get` | 只读 | 关闭 | 目录 |
+| `nas_file_tag_file_get` | `unc file tag file get` | 只读 | 关闭 | 目录 |
 | `nas_file_tag_filter` | `unc file tag filter` | 只读 | 关闭 | 目录 |
 | `nas_file_tag_file_add` | `unc file tag file add` | 审批写入 | 关闭 | 目录 |
 | `nas_file_tag_file_delete` | `unc file tag file delete` | 审批写入 | 关闭 | 目录 |
