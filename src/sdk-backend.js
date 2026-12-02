@@ -1,12 +1,9 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import * as sdk from '@inupedia/ugreen-nas-sdk';
+import { OpenCLIError, SDK_VERSION, UgreenNasClient, withRpcSignal } from '@inupedia/ugreen-nas-sdk';
 import { hash, Problem, deviceHome } from './settings.js';
 import { redact } from './unc.js';
-
-const { OpenCLIError, SDK_VERSION, UgreenNasClient } = sdk;
-const withRpcSignal = sdk.withRpcSignal ?? ((_signal, run) => run());
 
 const credentialName = 'sdk-credentials.json';
 const confirmed = { confirm: true };

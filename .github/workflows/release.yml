@@ -42,6 +42,7 @@ jobs:
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     environment: npm-publish
     permissions:
       contents: read
@@ -63,10 +64,10 @@ jobs:
           if [ "$(npm view "@inupedia/ugreen-nas-mcp@$version" version --prefer-online 2>/dev/null || true)" != "$version" ]; then
             npm publish --access public
           fi
-          for attempt in 1 2 3 4 5; do
+          for attempt in {1..11}; do
             if npm install --prefix "$RUNNER_TEMP/public" "@inupedia/ugreen-nas-mcp@$version" &&
               test "$("$RUNNER_TEMP/public/node_modules/.bin/ugreen-nas-mcp" --version)" = "$version"; then exit 0; fi
-            if [ "$attempt" -lt 5 ]; then sleep 10; fi
+            if [ "$attempt" -lt 11 ]; then sleep 30; fi
           done
           exit 1
       - name: Stage with npm token
