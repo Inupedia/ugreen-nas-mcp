@@ -4,7 +4,7 @@ import { createHttp } from './http.js';
 import { createBackend } from './backend.js';
 import { createService, failure } from './service.js';
 import { initAdminKey, openSettings } from './settings.js';
-import { keyName, mcpUrl } from './configuration.js';
+import { keyName, mcpUrl, nasLanguage } from './configuration.js';
 import { identity, startStdio } from './mcp.js';
 import { direct } from './direct.js';
 import { admin } from './admin.js';
@@ -13,6 +13,7 @@ async function serve() {
   const bind = process.env.UGREEN_MCP_BIND || '127.0.0.1';
   const port = Number(process.env.UGREEN_MCP_PORT ?? '3789');
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid UGREEN_MCP_PORT.');
+  nasLanguage();
   const localHosts = ['127.0.0.1', 'localhost', '[::1]'].map(host => host + ':' + port);
   const localUrl = 'http://127.0.0.1:' + port;
   const endpoint = mcpUrl(process.env.UGREEN_MCP_PUBLIC_URL || localUrl + '/mcp');

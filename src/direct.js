@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { canonicalToolId, catalog, defaults, nasPath } from './catalog.js';
-import { directCredentials } from './configuration.js';
+import { directCredentials, nasLanguage } from './configuration.js';
 import { startDirectStdio } from './mcp.js';
 import { createService, failure } from './service.js';
 import { dataDir, privateDirectory, Problem } from './settings.js';
@@ -14,6 +14,7 @@ const client = { id: 'direct', devices: [deviceId] };
 const ordinaryReads = [...catalog.values()].filter(tool => !tool.approval && !tool.mutation).map(tool => tool.id);
 
 export async function direct() {
+  nasLanguage(process.env);
   const input = directCredentials(process.env);
   const allowed = (process.env.UGREEN_NAS_TOOLS ?? '').split(',').map(id => canonicalToolId(id.trim())).filter(Boolean);
   const roots = z.array(nasPath).max(32).parse(process.env.UGREEN_NAS_ROOTS ? JSON.parse(process.env.UGREEN_NAS_ROOTS) : []);

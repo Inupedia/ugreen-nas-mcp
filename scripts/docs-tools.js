@@ -38,6 +38,6 @@ console.log(`## 业务覆盖说明
 | \`file mkdir-share\`、\`file recover-recycle\` | 共享文件夹创建和回收站的原路径恢复留给管理员在 NAS 中执行 |
 | \`ctl user create\`、\`ctl group add-member\` | 密码和账号权限变更由管理员在 NAS 中执行 |
 | \`docker rebuild\`、\`docker compose up\` | 容器部署涉及可执行镜像、配置与宿主机挂载，由管理员在 NAS 中执行 |
-| 本机 \`auth\`、\`version\`、\`upgrade\`、\`plugin\`、\`skill\`、\`uninstall\`、\`completion\` | CLI 授权、资源与二进制管理由网关管理员维护 |
+| 本机 \`auth\`、\`config\`、\`version\`、\`upgrade\`、\`plugin\`、\`skill\`、\`uninstall\`、\`completion\` 及委托子命令 \`photo\`、\`video\` | CLI 授权、语言配置、委托子命令与二进制管理由网关管理员维护 |
 
 详细兼容性与测试范围见 [调研记录](research.md) 和 [测试报告](testing.md)。`);

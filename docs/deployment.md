@@ -86,7 +86,7 @@ ugreen-nas-mcp admin approvals
 | `GET /api/state` | 读取设备、客户端、工具目录和基准版本 |
 | `GET /api/health` | 查看当前后端。SDK 返回 `backend: sdk` 和 SDK 版本；unc 后端返回 CLI 版本及兼容状态 |
 | `POST /api/devices` | 保存设备策略。最小请求为 `{"id":"nas","label":"绿联 NAS"}` |
-| `POST /api/devices/<ID>/login` | 用 JSON `{"host":"https://…","token":"…"}` 授权并联网校验 |
+| `POST /api/devices/<ID>/login` | 用 JSON `{"host":"https://…","token":"…"}`（可选 `"tlsMode"`、`"language"`）授权并联网校验 |
 | `POST /api/devices/<ID>/check` | 请求体 `{}`，校验保存的令牌 |
 | `POST /api/devices/<ID>/logout` | 请求体 `{}`，清除该设备的本机授权 |
 | `DELETE /api/devices/<ID>` | 移除设备、授权和客户端关联 |
@@ -111,6 +111,7 @@ Invoke-RestMethod 'http://127.0.0.1:3789/api/state' -Headers $headers
 | --- | --- |
 | `UGREEN_MCP_BACKEND` | `sdk`（默认）或 `unc`。只有 `unc` 会启动官方 CLI。写入失败不会自动切换后端 |
 | `UGREEN_MCP_UNC_BIN` | 仅 unc 后端：指定官方 CLI 绝对路径 |
+| `UGREEN_NAS_LANG` / `UNC_LANG` | 可选 `zh-CN` 或 `en-US`（支持 `zh`、`en` 等常见别名），控制发往 NAS 的 `Accept-Language` |
 | `UGREEN_MCP_DATA_DIR` | Windows 默认 `%LOCALAPPDATA%\ugreen-nas-mcp`。其他系统默认使用 `XDG_STATE_HOME` 或 `~/.local/state` 下的 `ugreen-nas-mcp` |
 | `UGREEN_MCP_BIND` / `UGREEN_MCP_PORT` | 默认 `127.0.0.1` / `3789` |
 | `UGREEN_MCP_PUBLIC_URL` | 远程 HTTPS `/mcp` 地址。默认本机 HTTP |

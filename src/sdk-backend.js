@@ -2,6 +2,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { OpenCLIError, SDK_VERSION, UgreenNasClient, withRpcSignal } from '@inupedia/ugreen-nas-sdk';
+import { nasLanguage } from './configuration.js';
 import { hash, Problem, deviceHome } from './settings.js';
 import { redact } from './unc.js';
 
@@ -26,13 +27,13 @@ function problemFor(error, mutation) {
   if (status === 401 || /unauthenticated|invalid token|expired token|token is invalid|未登录|not logged/i.test(diagnostic)) {
     return new Problem('unauthenticated', '请授权或重新校验设备 / Authorize or revalidate the device.', 502);
   }
-  if (status === 403 || /scope_denied|permission.?denied|access not allowed|insufficient scope|权限不足|未授权/i.test(diagnostic)) {
+  if (status === 403 || /scope_denied|permission.?denied|ERR_CODE_PERMISSION_DENIED|access not allowed|insufficient scope|Code\(1301\)|权限不足|未授权/i.test(diagnostic)) {
     return new Problem('nas_denied', 'NAS 拒绝了该请求，请检查访问令牌和账号权限 / NAS rejected the request.', 502);
   }
-  if (/x509|certificate|证书|\btls\b/i.test(diagnostic)) {
+  if (/x509|certificate|证书|\btls(?:\b|_)/i.test(diagnostic)) {
     return new Problem('tls', '证书校验失败。请在绿联连接页检查地址和证书 / NAS certificate verification failed.', 502);
   }
-  if (/unimplemented|not implemented|unknown method|compat_|protocol violation|套件.*不可用/i.test(diagnostic)) {
+  if (/unimplemented|not.?implemented|unknown method|compat_|version_too_low|gateway_missing|app_not_available|\bis unavailable\b|delegate_unsupported|protocol violation|套件.*不可用/i.test(diagnostic)) {
     return new Problem('compatibility', '固件、代理或套件不支持此命令，请查看诊断 / Check device compatibility.', 502);
   }
   if (mutation && /timeout|deadline|timed out/i.test(diagnostic)) {
@@ -76,13 +77,13 @@ function filterInterfaces(result, name) {
   return result;
 }
 
-async function searchTitle(client, args, signal) {
-  const frames = await client.callStream('ugreen.search.grpc', 'search.Search', 'CreateTitleStreamTask', {
+async function searchTitle(client, args) {
+  const frames = await client.search.titleStream({
     query: args.query,
     search_paths: [args.path],
     include_subdirectories: true,
     max_result_count: args.limit,
-  }, 25_000, undefined, signal);
+  }, 25_000);
   const list = Array.isArray(frames) ? frames : [];
   const taskId = list.map(frame => frame?.task_id).find(id => typeof id === 'string' && id);
   let ordered = list.flatMap(frame => Array.isArray(frame?.unordered_items) ? frame.unordered_items : []);
@@ -90,9 +91,9 @@ async function searchTitle(client, args, signal) {
   let removed = !taskId;
   if (taskId) {
     try {
-      const page = await client.call('ugreen.search.grpc', 'search.Search', 'GetTitleTaskResults', {
-        task_id: taskId, offset: 0, limit: args.limit,
-      }, { signal, idempotent: true });
+      const page = await client.search.results(taskId, {
+        offset: 0, limit: args.limit, sortBy: ['name'], order: 'asc',
+      });
       if (Array.isArray(page?.ordered_items)) ordered = page.ordered_items;
       const total = Number(page?.total_count);
       if (Number.isSafeInteger(total) && total > ordered.length) nextOffset = ordered.length;
@@ -100,8 +101,7 @@ async function searchTitle(client, args, signal) {
       if (!ordered.length) throw error;
     }
     try {
-      await client.call('ugreen.search.grpc', 'search.Search', 'RemoveTitleTask', { task_id: taskId },
-        { signal, retry: 0, idempotent: false });
+      await client.search.remove(taskId);
       removed = true;
     } catch { removed = false; }
   }
@@ -112,8 +112,9 @@ async function searchTitle(client, args, signal) {
 
 const handlers = {
   nas_doctor: async client => {
-    const { endpoint: _endpoint, ...ping } = await client.ping();
-    return ok({ ...ping, capabilities: await client.capabilities() });
+    const { endpoint: _endpoint, status, ...ping } = await client.ping();
+    const gateway = status ?? await client.gatewayStatus?.().catch(() => undefined);
+    return ok({ ...ping, ...(gateway && { gateway }), capabilities: await client.capabilities() });
   },
   nas_file_ls: (client, args) => client.file.list(args.path, { limit: args.limit, page: 1 }).then(ok),
   nas_file_ls_root: (client, args) => client.file.list(args.path, defined([
@@ -149,7 +150,7 @@ const handlers = {
   nas_file_tag_filter: async (client, args) => ({ success: true, entries: tagEntries(await client.file.filterByTag(args.path, args.tagId)) }),
   nas_file_tag_file_add: (client, args) => client.file.addFileTag(args.path, args.tagId).then(ok),
   nas_file_tag_file_delete: (client, args) => client.file.deleteFileTag(args.path, args.tagId, confirmed).then(ok),
-  nas_search_title: (client, args, signal) => searchTitle(client, args, signal),
+  nas_search_title: (client, args) => searchTitle(client, args),
   nas_taskmgr_overview: client => client.task.overview().then(ok),
   nas_taskmgr_cpu: client => client.task.cpu().then(ok),
   nas_taskmgr_mem: client => client.task.memory().then(ok),
@@ -169,7 +170,7 @@ const handlers = {
   nas_ctl_os_update_status: client => client.ctl.osUpdateStatus().then(ok),
   nas_download_ls: client => client.download.list().then(ok),
   nas_docker_stats: client => client.docker.stats().then(ok),
-  nas_docker_gpu_check: client => client.docker.gpuCheck().then(ok),
+  nas_docker_gpu_check: (client, args) => client.docker.gpuCheck((args.vendor ?? 'nvidia').toUpperCase()).then(ok),
   nas_storage_disk_smart: client => client.storage.smart().then(ok),
   nas_network_iface_ls: async (client, args) => ok(filterInterfaces(await client.ctl.interfaces(), args.interface)),
   nas_ctl_hardware_fan: client => client.ctl.fanConfig().then(ok),
@@ -250,27 +251,39 @@ function readCredentials(home) {
     throw new Problem('credential_store', '设备凭据无法读取 / Cannot read device credentials.', 500);
   }
   if (!parsed || parsed.v !== 1 || typeof parsed.endpoint !== 'string' || typeof parsed.token !== 'string'
-      || (parsed.tlsMode !== undefined && !['strict', 'tofu'].includes(parsed.tlsMode))) {
+      || (parsed.tlsMode !== undefined && !['strict', 'tofu'].includes(parsed.tlsMode))
+      || (parsed.language !== undefined && !['en-US', 'zh-CN'].includes(parsed.language))) {
     throw new Problem('credential_store', '设备凭据格式无效 / Invalid device credential file.', 500);
   }
-  return { endpoint: parsed.endpoint, token: parsed.token, tlsMode: parsed.tlsMode };
+  return {
+    endpoint: parsed.endpoint,
+    token: parsed.token,
+    tlsMode: parsed.tlsMode,
+    ...(parsed.language && { language: parsed.language }),
+  };
 }
 
 export function createSdkBackend(homeFor = deviceHome, options = {}) {
   const factory = options.clientFactory ?? (config => new UgreenNasClient({ ...config, timeoutMs: config.timeoutMs ?? 25_000 }));
   const clients = new Map();
+  const pending = new Map();
+  let closed = false;
 
-  const fingerprintFor = ({ endpoint, token, tlsMode }) => hash(JSON.stringify([endpoint, token, tlsMode ?? 'strict']));
+  const effectiveLanguage = language => language ?? nasLanguage();
+  const fingerprintFor = ({ endpoint, token, tlsMode, language }) =>
+    hash(JSON.stringify([endpoint, token, tlsMode ?? 'strict', effectiveLanguage(language) ?? '']));
   const savedFor = id => options.ephemeral ? undefined : readCredentials(homeFor(id));
 
-  function openClient(id, { endpoint, token, tlsMode }, timeoutMs) {
-    return factory({ endpoint, token, timeoutMs, tls: {
+  function openClient(id, { endpoint, token, tlsMode, language }, timeoutMs) {
+    const lang = effectiveLanguage(language);
+    return factory({ endpoint, token, timeoutMs, ...(lang && { language: lang }), tls: {
       mode: tlsMode ?? 'strict',
       ...(tlsMode === 'tofu' && { pinStorePath: options.pinStorePath ?? join(homeFor(id), 'tls-pins.json') }),
     } });
   }
 
   function clientFor(id) {
+    if (closed) throw new Problem('sdk_closed', 'SDK 后端已关闭 / SDK backend is closed.', 503);
     const current = clients.get(id);
     if (options.ephemeral && current) return current.client;
     const saved = savedFor(id);
@@ -288,11 +301,18 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
     async describe() {
       return { backend: 'sdk', version: SDK_VERSION, supported: true, runtime: 'native' };
     },
-    async login(id, { host, token, tlsMode }) {
-      const saved = { endpoint: host, token, tlsMode };
-      const client = openClient(id, saved, 25_000);
+    async login(id, { host, token, tlsMode, language }) {
+      if (closed) throw new Problem('sdk_closed', 'SDK 后端已关闭 / SDK backend is closed.', 503);
+      const saved = { endpoint: host, token, tlsMode, ...(language && { language }) };
+      let client;
       try {
+        client = openClient(id, saved, 25_000);
+        pending.get(id)?.close?.();
+        pending.set(id, client);
         await client.ping();
+        if (closed || pending.get(id) !== client) {
+          throw new Problem('cancelled', '登录已被取消或覆盖 / Login was superseded.', 409);
+        }
         if (!options.ephemeral) {
           const home = homeFor(id);
           const temp = join(home, randomUUID() + '.tmp');
@@ -303,13 +323,15 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
             rmSync(temp, { force: true });
           }
         }
+        const previous = clients.get(id);
+        clients.set(id, { fingerprint: fingerprintFor(saved), client });
+        if (previous?.client && previous.client !== client) previous.client.close?.();
       } catch (error) {
-        client.close?.();
+        if (client && clients.get(id)?.client !== client) client.close?.();
         throw problemFor(error, false);
+      } finally {
+        if (client && pending.get(id) === client) pending.delete(id);
       }
-      const previous = clients.get(id);
-      if (previous?.client && previous.client !== client) previous.client.close?.();
-      clients.set(id, { fingerprint: fingerprintFor(saved), client });
     },
     async status(id, online) {
       if (!(options.ephemeral ? clients.has(id) : savedFor(id))) return { authenticated: false };
@@ -324,6 +346,8 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
       }
     },
     async logout(id) {
+      pending.get(id)?.close?.();
+      pending.delete(id);
       const current = clients.get(id);
       current?.client.close?.();
       clients.delete(id);
@@ -342,6 +366,9 @@ export function createSdkBackend(homeFor = deviceHome, options = {}) {
       }
     },
     close() {
+      closed = true;
+      for (const candidate of pending.values()) candidate.close?.();
+      pending.clear();
       for (const current of clients.values()) current.client.close?.();
       clients.clear();
     },

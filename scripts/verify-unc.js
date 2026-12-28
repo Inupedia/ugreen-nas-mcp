@@ -14,12 +14,13 @@ export const contractSample = {
   page: 2, pageSize: 27, limit: 20, interface: 'eth0', port: 8080, protocol: 'tcp',
   container: '0123456789ab', project: 'test', image: 'nginx:alpine', appId: 'com.ugreen.photos',
   volume: '/volume1', installed: true, updateAvailable: true, offset: 10, length: 2048, url: 'https://example.com/file.txt',
+  vendor: 'nvidia',
 };
 
 export function verifyUnc(binary, expectedVersion) {
   const home = mkdtempSync(path.join(tmpdir(), 'verify-unc-'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(path|systemroot|windir|temp|tmp|tmpdir)$/i.test(key)));
-  Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home });
+  Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, UNC_CONFIG_DIR: path.join(home, '.unc') });
   function run(args, input) {
     const result = spawnSync(binary, args, { env, cwd: home, encoding: 'utf8', timeout: 12000, windowsHide: true, input });
     if (result.error) throw result.error;
@@ -42,9 +43,10 @@ export function verifyUnc(binary, expectedVersion) {
     const localStatus = JSON.parse(run(['auth', 'status', '--check', '--format=json']).stdout);
     assert.equal(localStatus.authenticated, false);
     assertFlags([], ['--format', '--timeout', '--yes', '--dry-run']);
-    assertFlags(['auth', 'login'], ['--uglink-id', '--force', 'UNC_NAS_URL', 'UNC_NAS_TOKEN']);
+    assertFlags(['auth', 'login'], ['--host', '--uglink-id', '--token', '--force']);
     assertFlags(['auth', 'status'], ['--check']);
     help(['auth', 'logout']);
+    assertFlags(['config', 'list'], ['--format']);
     assertFlags(['doctor'], ['--offline']);
     const inventory = [];
     function walk(command) {
@@ -66,7 +68,7 @@ export function verifyUnc(binary, expectedVersion) {
         if (tool.id !== 'nas_doctor') {
           const result = run([...tool.command, ...argv, '--timeout=1', '--format=json', '--dry-run'], tool.stdin?.(args));
           assert.doesNotMatch(result.stderr + result.stdout,
-            /unknown (?:flag|command)|unknown shorthand|accepts \d+ arg|requires (?:at least|at most|exactly) \d+ arg/i);
+            /unknown (?:flag|command)|unknown shorthand|invalid argument|\[object |is required\b|accepts \d+ arg|requires (?:at least|at most|exactly) \d+ arg/i);
         }
       } catch (error) { failures.push(tool.id + ': ' + error.message); }
     }

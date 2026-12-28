@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { deviceHome, dataDir, privateDirectory, Problem } from './settings.js';
+import { nasLanguage } from './configuration.js';
 import { baselineVersion, qualified, receiptPath } from './unc-release.js';
 
 const windows = process.platform === 'win32';
@@ -70,25 +72,67 @@ async function binarySignature(file) {
   return JSON.stringify([file, executableSignature, receiptSignature]);
 }
 
-function childEnv(home, extra) {
+const languageFile = home => path.join(home, 'mcp-language');
+
+function readDeviceLanguage(home) {
+  let value;
+  try {
+    value = readFileSync(languageFile(home), 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return undefined;
+    throw new Problem('credential_store', '设备语言配置无法读取 / Cannot read device language setting.', 500);
+  }
+  if (!['en-US', 'zh-CN'].includes(value)) {
+    throw new Problem('credential_store', '设备语言配置格式无效 / Invalid device language setting.', 500);
+  }
+  return value;
+}
+
+function writeDeviceLanguage(home, language) {
+  const target = languageFile(home);
+  if (!language) {
+    rmSync(target, { force: true });
+    return;
+  }
+  const temp = path.join(home, randomUUID() + '.tmp');
+  try {
+    writeFileSync(temp, language + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    renameSync(temp, target);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+}
+
+function childEnv(home, extra, languageOverride) {
   const env = {};
   for (const key of knownEnv) {
     if (process.env[key]) env[key] = process.env[key];
   }
+  const language = languageOverride === undefined
+    ? (readDeviceLanguage(home) ?? nasLanguage())
+    : (languageOverride ?? nasLanguage());
   return { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home,
-    APPDATA: home, LOCALAPPDATA: home, ...extra };
+    APPDATA: home, LOCALAPPDATA: home, UNC_CONFIG_DIR: path.join(home, '.unc'),
+    ...(language && { UNC_LANG: language, UGREEN_NAS_LANG: language }), ...extra };
 }
 
-function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, mutation = false, runtime = 'unc' }) {
+function spawnUnc(file, args, { home, deadline = 36000, signal, stdin, extra, languageOverride, mutation = false, runtime = 'unc' }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Problem('cancelled', '已取消 / Cancelled.'));
       return;
     }
+    let env;
+    try {
+      env = childEnv(home, extra, languageOverride);
+    } catch (error) {
+      reject(error);
+      return;
+    }
     const nodeScript = runtime === 'ugreen-nas' && file.endsWith('.js');
     const command = nodeScript ? process.execPath : file;
     const commandArgs = nodeScript ? [file, ...args] : args;
-    const child = spawn(command, commandArgs, { cwd: home, env: childEnv(home, extra),
+    const child = spawn(command, commandArgs, { cwd: home, env,
       shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const output = { stdout: [], stderr: [] };
     let size = 0;
@@ -143,7 +187,7 @@ function parsed(result) {
 
 export function errorFor(result, data, mutation = false, runtime = 'unc') {
   const diagnostic = (result.stderr + '\n' + JSON.stringify(data ?? '')).slice(0, maxOutput);
-  if (/scope_denied|permission.?denied|access not allowed|insufficient scope|scope.*(?:missing|required)|HTTP\s+403\b|Code\(1301\)|权限不足|未授权/i.test(diagnostic)) {
+  if (/scope_denied|permission.?denied|ERR_CODE_PERMISSION_DENIED|access not allowed|insufficient scope|scope.*(?:missing|required)|HTTP\s+403\b|Code\(1301\)|权限不足|未授权/i.test(diagnostic)) {
     const scope = diagnostic.match(/\/(?:ugidl\.)?[a-zA-Z]+\.[a-zA-Z]+\/[A-Za-z][A-Za-z0-9]+/);
     return new Problem('nas_denied', 'NAS 拒绝了该请求，请检查访问令牌和账号权限 / NAS rejected the request.'
       + (scope ? ' ' + scope[0] : ''), 502);
@@ -154,7 +198,7 @@ export function errorFor(result, data, mutation = false, runtime = 'unc') {
   if (/x509|certificate|证书/i.test(diagnostic)) {
     return new Problem('tls', '证书校验失败。请在绿联连接页检查地址和证书 / NAS certificate verification failed.', 502);
   }
-  if (/compat_|grpc_unavailable|unimplemented|protocol violation|套件.*不可用/i.test(diagnostic)) {
+  if (/compat_|grpc_unavailable|unimplemented|not_implemented|version_too_low|gateway_missing|app_not_available|\bis unavailable\b|delegate_unsupported|protocol violation|套件.*不可用/i.test(diagnostic)) {
     return new Problem('compatibility', '固件、代理或套件不支持此命令，请查看诊断 / Check device compatibility.', 502);
   }
   if (mutation && /deadline[ _-]*exceeded|(?:operation|request|connection) timed out|i\/o timeout/i.test(diagnostic)) {
@@ -186,15 +230,16 @@ export async function cliVersion() {
   return probeVersion(binary());
 }
 
-export function loginCommand({ host, token }) {
+export function loginCommand({ host, token, language }) {
   const url = new URL(host);
   const args = ['auth', 'login', '--force', '--timeout=15', '--format=json'];
-  const extra = { UNC_NAS_TOKEN: token };
   if (url.hostname === 'ug.link') {
     args.push('--uglink-id', url.pathname.split('/')[1]);
   } else {
-    extra.UNC_NAS_URL = host;
+    args.push('--host', host);
   }
+  args.push('--token', token);
+  const extra = language ? { UNC_LANG: language, UGREEN_NAS_LANG: language } : {};
   return { args, extra };
 }
 
@@ -229,11 +274,13 @@ export function createUnc(homeFor = deviceHome, options = {}) {
     async login(id, credentials) {
       if (credentials.tlsMode === 'tofu') throw new Problem('invalid_tls_mode', 'TOFU requires the native SDK backend.');
       const file = await checkVersion();
+      const home = homeFor(id);
       const { args, extra } = loginCommand(credentials);
       const result = await spawnUnc(file, args, {
-        home: homeFor(id), deadline: 22000, extra, runtime,
+        home, deadline: 22000, extra, languageOverride: credentials.language ?? null, runtime,
       });
       jsonResult(result, false, runtime);
+      writeDeviceLanguage(home, credentials.language);
     },
     async status(id, online) {
       const file = await checkVersion();
@@ -245,8 +292,10 @@ export function createUnc(homeFor = deviceHome, options = {}) {
     },
     async logout(id) {
       const file = await checkVersion();
-      const result = await spawnUnc(file, ['auth', 'logout', '--yes'], { home: homeFor(id), deadline: 6000, runtime });
+      const home = homeFor(id);
+      const result = await spawnUnc(file, ['auth', 'logout', '--yes'], { home, deadline: 6000, runtime });
       if (result.code !== 0) throw errorFor(result, parsed(result), false, runtime);
+      writeDeviceLanguage(home, undefined);
       if ((await this.status(id, false)).authenticated) {
         throw new Problem('logout_failed', 'CLI 仍保留有效的本地凭据 / CLI still has local credentials.', 502);
       }

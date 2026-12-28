@@ -1,7 +1,7 @@
 import { stdin, stdout } from 'node:process';
 import { z } from 'zod';
 import { deviceId } from './catalog.js';
-import { directCredentials, mcpUrl } from './configuration.js';
+import { directCredentials, mcpUrl, nasLanguage } from './configuration.js';
 import { initAdminKey, Problem } from './settings.js';
 
 const help = `ugreen-nas-mcp admin <command>
@@ -45,8 +45,11 @@ async function requestFor([command, action, ...args]) {
       const path = 'devices/' + deviceId.parse(args[0]);
       if (action === 'remove') return remove(path);
       if (action === 'login') {
+        nasLanguage(process.env);
         const input = directCredentials(process.env);
-        if (!input.success) throw new Problem('invalid_input', 'Set a valid NAS endpoint, token and optional TLS mode in the environment.');
+        if (!input.success) {
+          throw new Problem('invalid_input', 'Set a valid NAS endpoint, token, and optional TLS mode or language in the environment.');
+        }
         return post(path + '/login', input.data);
       }
       return post(path + '/' + action, {});

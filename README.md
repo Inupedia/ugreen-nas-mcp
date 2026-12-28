@@ -17,7 +17,7 @@
   <a href="README.en.md">English</a>
 </p>
 
-> **DXP4800 实机验证**　通过 UGREENlink 完成 13 项 MCP 只读查询，覆盖存储、系统、Docker 等功能。[实测范围](docs/sdk-backend.md#工具覆盖)
+> **DXP4800 实机验证**　在 UGOS Pro 1.22.2.0002 上通过 UGREENlink 完成 13 项 MCP 只读查询（默认进程内 SDK `0.2.4`，可选官方 `unc 0.1.117` 兜底）。[实测范围](docs/sdk-backend.md#工具覆盖)
 
 连通后可以先问一句：「看看这台 NAS 的存储池和卷状态，再列出正在运行的 Docker 容器。」
 
@@ -52,7 +52,7 @@ UGREEN_NAS_TOKEN = "在本机填写绿联访问令牌"
 1. 重启客户端的 MCP 连接，调用 `nas_devices` 获取设备 ID 和连接状态。
 2. 把返回的 ID 作为 `device` 传给 `nas_ctl_os_identity`，读取设备型号和系统版本。
 
-可读目录由 NAS 账号权限决定。通过 `UGREEN_NAS_ROOTS` 可进一步缩小目录范围。[客户端接入与目录配置](docs/clients.md)
+可读目录由 NAS 账号权限决定。可通过 `UGREEN_NAS_ROOTS` 缩小目录范围，或设 `UGREEN_NAS_LANG`（`zh-CN` / `en-US`）指定 NAS 返回语言。[客户端接入与目录配置](docs/clients.md)
 
 ### 复制给 Agent 安装
 
@@ -87,7 +87,7 @@ UGREEN_NAS_TOKEN = "在本机填写绿联访问令牌"
 - **[存储管理](docs/tools.md#存储管理)**　`nas_storage_pool_ls` 查看存储池，`nas_storage_volume_ls` 列出卷。
 - **[网络](docs/tools.md#网络)**　`nas_network_iface_ls` 列出网络接口。
 - **[文件搜索](docs/tools.md#文件搜索)**　`nas_search_title` 在指定目录按标题搜索。
-- **[连接与诊断](docs/tools.md#连接与诊断)**　`nas_doctor` 在线检测连接并探测部分设备能力。
+- **[连接与诊断](docs/tools.md#连接与诊断)**　`nas_doctor` 在线检测连接、OpenCLI 网关令牌状态并探测部分设备能力。
 
 `nas_devices` 用于发现设备。网关还提供 `nas_request_status`，供发起审批的客户端查询结果。[查看完整工具清单、默认权限与约束](docs/tools.md)
 
@@ -111,6 +111,7 @@ ugreen-nas-mcp serve
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@inupedia/ugreen-nas-mcp">npm</a> ·
+  <a href="CHANGELOG.md">更新记录</a> ·
   <a href="docs/testing.md">测试报告</a> ·
   <a href="SECURITY.md">安全问题报告</a> ·
   <a href="LICENSE">MIT 许可证</a>

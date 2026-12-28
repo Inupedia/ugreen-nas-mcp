@@ -17,7 +17,7 @@
   <a href="README.md">简体中文</a>
 </p>
 
-> **Tested on a DXP4800.** The NAS passed 13 read-only MCP checks over UGREENlink, including storage, system, and Docker queries. [Live test coverage](docs/sdk-backend.md#工具覆盖)
+> **Tested on a DXP4800.** Verified on UGOS Pro 1.22.2.0002 over UGREENlink across 13 read-only MCP checks with the in-process SDK `0.2.4` and optional official `unc 0.1.117` fallback. [Live test coverage](docs/sdk-backend.md#工具覆盖)
 
 Once connected, try asking: “Show me the storage pools and volumes on this NAS, then list its running Docker containers.”
 
@@ -52,7 +52,7 @@ Use a full UGREENlink URL, a LAN HTTPS address such as `https://192.168.1.10:944
 1. Restart the client's MCP connection and call `nas_devices` to get the device ID and connection status.
 2. Pass the returned ID as `device` to `nas_ctl_os_identity` to read the model and OS version.
 
-NAS account permissions determine which directories the client can read. Set `UGREEN_NAS_ROOTS` to narrow that scope. [Client setup and directory settings](docs/clients.md)
+NAS account permissions determine which directories the client can read. Set `UGREEN_NAS_ROOTS` to narrow that scope, or `UGREEN_NAS_LANG` (`en-US` / `zh-CN`) to choose the NAS response language. [Client setup and directory settings](docs/clients.md)
 
 ### Install with an agent
 
@@ -89,7 +89,7 @@ These are examples of ordinary read-only queries. Availability depends on NAS fi
 - **[Storage](docs/tools.md#存储管理)**　`nas_storage_pool_ls` lists storage pools and `nas_storage_volume_ls` lists volumes.
 - **[Network](docs/tools.md#网络)**　`nas_network_iface_ls` lists network interfaces.
 - **[File search](docs/tools.md#文件搜索)**　`nas_search_title` searches a specified directory by title.
-- **[Diagnostics](docs/tools.md#连接与诊断)**　`nas_doctor` checks the connection and probes a subset of device capabilities.
+- **[Diagnostics](docs/tools.md#连接与诊断)**　`nas_doctor` checks the connection, OpenCLI gateway token status, and a subset of device capabilities.
 
 Use `nas_devices` for device discovery. The gateway also exposes `nas_request_status` so the requesting client can check its approval result. [Full tool catalog, defaults, and constraints](docs/tools.md)
 
@@ -113,6 +113,7 @@ The gateway serves Streamable HTTP at `http://127.0.0.1:3789/mcp` by default. Ru
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@inupedia/ugreen-nas-mcp">npm</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="docs/testing.md">Test report</a> ·
   <a href="SECURITY.md">Security reporting</a> ·
   <a href="LICENSE">MIT License</a>

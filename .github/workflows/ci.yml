@@ -10,19 +10,22 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [20, 22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - run: npm test
       - run: npm pack --dry-run
       - name: Install optional unc compatibility CLI
+        if: matrix.node == 22
         run: node scripts/install-unc.js ./vendor-contract
   docker:
     runs-on: ubuntu-latest

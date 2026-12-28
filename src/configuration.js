@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { normalizeLanguage } from '@inupedia/ugreen-nas-sdk';
 import { z } from 'zod';
 import { Problem } from './settings.js';
 
@@ -47,6 +48,26 @@ export function clientConfig(raw, defaultUrl) {
     text: JSON.stringify(patch, null, 2) + '\n' }; // JSON is valid YAML 1.2.
 }
 
+const envLanguage = env => env.UGREEN_NAS_LANG?.trim() || env.UNC_LANG?.trim() || undefined;
+
+export function nasLanguage(env = process.env) {
+  const raw = envLanguage(env);
+  if (!raw) return undefined;
+  try {
+    return normalizeLanguage(raw);
+  } catch {
+    throw new Problem('invalid_language', '语言设置无效，请使用 zh-CN 或 en-US / Unsupported NAS language. Use zh-CN or en-US.');
+  }
+}
+
+const languageField = z.string().trim().min(2).max(32).transform((value, ctx) => {
+  try { return normalizeLanguage(value); }
+  catch {
+    ctx.addIssue({ code: 'custom', message: 'Expected zh-CN or en-US' });
+    return z.NEVER;
+  }
+});
+
 export const credentials = z.strictObject({
   host: z.string().trim().max(512).refine(raw => {
     let url;
@@ -59,19 +80,22 @@ export const credentials = z.strictObject({
   }),
   token: z.string().min(12).max(8192).regex(/^ugpoa_v1\.[A-Za-z0-9._~+/=-]+$/),
   tlsMode: z.enum(['strict', 'tofu']).optional(),
+  language: languageField.optional(),
 });
 
 export function directCredentials(env) {
   const legacyHost = env.UNC_NAS_URL?.trim();
   const legacyToken = env.UNC_NAS_TOKEN?.trim();
   const tlsMode = env.UGREEN_NAS_TLS_MODE?.trim() || undefined;
-  if (legacyHost || legacyToken) return credentials.safeParse({ host: legacyHost, token: legacyToken, ...(tlsMode && { tlsMode }) });
+  const language = envLanguage(env);
+  const options = { ...(tlsMode && { tlsMode }), ...(language && { language }) };
+  if (legacyHost || legacyToken) return credentials.safeParse({ host: legacyHost, token: legacyToken, ...options });
 
   const linkId = env.UGREEN_NAS_UGLINK_ID?.trim();
   const shortUrl = linkId && /^[A-Za-z0-9_-]+$/.test(linkId) ? 'https://ug.link/' + linkId : undefined;
   return credentials.safeParse({
     host: env.UGREEN_NAS_URL?.trim() || shortUrl,
     token: env.UGREEN_NAS_TOKEN?.trim(),
-    ...(tlsMode && { tlsMode }),
+    ...options,
   });
 }

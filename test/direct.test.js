@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { chmod, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -64,6 +65,58 @@ test('direct stdio reconnects after token expiry and rechecks a changed unc inst
     assert.equal(await count('version'), 5);
   } finally {
     await client.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('unc language precedence and fast failure on invalid UGREEN_NAS_LANG', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ugreen-mcp-unc-lang-'));
+  await chmod(root, 0o700);
+  const binary = path.join(root, process.platform === 'win32' ? 'unc.exe' : 'unc');
+  const log = path.join(root, 'calls.log');
+  const expired = path.join(root, 'expired');
+  await writeFile(binary, baselineVersion, 'utf8');
+
+  try {
+    for (const mode of ['direct', 'serve']) {
+      const invalid = spawnSync(process.execPath, ['src/main.js', mode], {
+        encoding: 'utf8',
+        timeout: 5000,
+        env: { ...process.env, UGREEN_MCP_DATA_DIR: root, UGREEN_NAS_URL: 'https://127.0.0.1:1',
+          UGREEN_NAS_TOKEN: 'ugpoa_v1.TestFixture', UGREEN_NAS_LANG: 'fr-FR' },
+      });
+      assert.equal(invalid.status, 1, mode);
+      assert.match(invalid.stderr, /zh-CN|en-US/, mode);
+    }
+
+    const probe = spawnSync(process.execPath, [
+      '--import', './test-support/unc-preload.mjs',
+      '--input-type=module',
+      '-e', `
+        import assert from 'node:assert/strict';
+        import { catalog } from './src/catalog.js';
+        import { createUnc } from './src/unc.js';
+        const home = process.env.TEST_UNC_HOME;
+        const backend = createUnc(() => home);
+        const identity = catalog.get('nas_ctl_os_identity');
+        process.env.UGREEN_NAS_LANG = 'en-US';
+        await backend.login('nas', { host: 'https://127.0.0.1:1', token: 'ugpoa_v1.TestFixture', language: 'zh-CN' });
+        assert.equal((await backend.run(identity, { device: 'nas' })).lang, 'zh-CN');
+        await assert.rejects(() => backend.login('nas', { host: 'https://127.0.0.1:1', token: 'ugpoa_v1.Rejected' }));
+        assert.equal((await backend.run(identity, { device: 'nas' })).lang, 'zh-CN');
+        await backend.login('nas', { host: 'https://127.0.0.1:1', token: 'ugpoa_v1.TestFixture' });
+        assert.equal((await backend.run(identity, { device: 'nas' })).lang, 'en-US');
+        await backend.logout('nas');
+        assert.equal((await backend.status('nas', false)).authenticated, false);
+      `,
+    ], {
+      encoding: 'utf8',
+      timeout: 10000,
+      env: { ...process.env, UGREEN_MCP_DATA_DIR: root, UGREEN_MCP_UNC_BIN: binary,
+        FIXTURE_UNC_LOG: log, FIXTURE_UNC_EXPIRED: expired, TEST_UNC_HOME: root },
+    });
+    assert.equal(probe.status, 0, probe.stderr);
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -2,21 +2,22 @@
 
 ## 官方发行与认证
 
-2026-11-29 核对生产发布目录。本项目以 `unc 0.1.61` 和提交标识 `13f402b` 为基准。官方资产包括 Windows ZIP、macOS / Linux tar.gz、Skill ZIP 和 SHA-256 清单。官方安装器默认可装 Agent Skills，并支持用 `UNC_NO_SKILLS=1` 仅装 CLI。项目脚本不安装 WorkBuddy 插件或 Skill。验证脚本遍历 9 个业务组的帮助树，枚举到 98 个业务叶命令，核对本项目的 88 个 CLI 映射（含独立的 `doctor`）。
+2026-12-28 核对生产发布目录。本项目以 `unc 0.1.117` 和提交标识 `4d14f9f`（2026-12-21 构建）为基准。官方资产包括 Windows ZIP、macOS / Linux tar.gz、Skill ZIP 和 SHA-256 清单。官方安装器默认可装 Agent Skills，并支持用 `UNC_NO_SKILLS=1` 仅装 CLI。项目脚本不安装 WorkBuddy 插件或 Skill。验证脚本遍历 9 个业务组的帮助树，枚举到 98 个业务叶命令，核对本项目的 88 个 CLI 映射（含独立的 `doctor`）。
 
-[生产发布元数据](https://api.ugnas.com/api/system/v1/sa/unc/releases/latest) · [v0.1.61 校验值](https://file1-cn.ugnas.com/nas-cli/v0.1.61/checksums.txt) · [官方 Skill 和命令参考](https://file1-cn.ugnas.com/nas-cli/v0.1.61/unc-skills-v0.1.61.zip)
+[生产发布元数据](https://api.ugnas.com/api/system/v1/sa/unc/releases/latest) · [v0.1.117 校验值](https://file1-cn.ugnas.com/nas-cli/v0.1.117/checksums.txt) · [官方 Skill 和命令参考](https://file1-cn.ugnas.com/nas-cli/v0.1.117/unc-skills-v0.1.117.zip)
 
 [Windows 官方安装器](https://file1-cn.ugnas.com/nas-cli/install.ps1) · [macOS / Linux 官方安装器](https://file1-cn.ugnas.com/nas-cli/install.sh)
 
 | CLI 入口 | 已核对的契约 | 网关用途 |
 | --- | --- | --- |
 | `version` | JSON，`version`、`commit`、构建时间 | 验证固定版本 |
-| `auth workbuddy --wait-timeout` | 输出短期本机 URL。绿联连接页接收地址和用户创建的访问令牌 | 上游兼容性研究记录 |
-| `auth login` | 支持 `--host`、`--uglink-id`、`--token`、`--force` 和 `UNC_NAS_URL` / `UNC_NAS_TOKEN` | 无头部署时用环境传递凭据 |
+| `auth workbuddy` / `auth web` | 输出短期本机 URL。绿联连接页接收地址和用户创建的访问令牌 | 上游兼容性研究记录 |
+| `auth login` | `0.1.117` 要求显式传入 `--host` 或 `--uglink-id` 以及 `--token`（支持 `--force`），通过 `/ugreen/opencli/v1/status` 校验令牌并移除旧 `UNC_NAS_URL` / `UNC_NAS_TOKEN` 环境变量 | 兜底后端在隔离 `UNC_CONFIG_DIR` 中建立设备会话 |
 | `auth status` | 默认为本地状态，`--check` 访问 NAS | 将在线状态与本地缓存区分 |
-| `auth logout` | 在 Windows 实测输出文本，即使全局指定 JSON。执行后重新读本地状态确认 | 断开授权或安全更换设备 |
-| `doctor --offline` | 跳过公网更新检查。完整诊断可能在 `overall_status=unhealthy` 时退出码仍为 0 | 兼容性与设备诊断 |
-| `auth export/import/refresh-host/reset/log` | 官方本机操作 | 网关通过隔离档案与重新授权管理设备 |
+| `auth logout` | 输出文本状态，即使全局指定 JSON。执行后重新读本地状态确认 | 断开授权或安全更换设备 |
+| `config list / language` | 读取或写入 `UNC_CONFIG_DIR/config.json`，`UNC_LANG` 单进程覆盖（`en-US` / `zh-CN`），CLI 自身诊断改为英文 | 按环境或登录设置同步 NAS 返回语言 |
+| `doctor --offline` | 跳过公网更新检查。完整诊断可能在 `overall_status=unhealthy` 时退出码仍为 0（`--strict` 才会返回 1） | 兼容性与设备诊断 |
+| `auth export/import/refresh-host/reset/log`、`photo`、`video` | 官方本机凭据迁移或 `/unc.Delegate/CLI` 委托子命令 | 网关通过隔离档案与重新授权管理设备，不开放委托子命令 |
 
 官方授权的业务范围来自用户自主勾选的应用权限与本地账号权限。绿联的令牌页面还支持有效期、速率和并发设置。绿联说明令牌本身目前无法隔离单个文件夹或容器。网关执行额外的工具白名单与路径策略。
 

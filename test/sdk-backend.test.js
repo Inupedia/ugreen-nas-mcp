@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -23,13 +23,12 @@ function recordingClient() {
     calls,
     client: {
       async ping() { calls.push({ method: 'ping', args: [] }); return { ok: true, endpoint: 'https://nas.example:9443', probe: 'osIdentity' }; },
+      async gatewayStatus() {
+        calls.push({ method: 'gatewayStatus', args: [] });
+        return { connected: true, access_token_id: 'tok-123', permission_count: 70 };
+      },
       async capabilities() { calls.push({ method: 'capabilities', args: [] }); return { model: 'fixture', firmware: 'fixture', capabilities: {} }; },
       close() { calls.push({ method: 'close', args: [] }); },
-      async call(...args) { calls.push({ method: 'call', args }); return { ordered_items: [{ file_path: '/volume1/Fixture/example.txt', file_name: 'example.txt' }], total_count: 1 }; },
-      async callStream(...args) {
-        calls.push({ method: 'callStream', args });
-        return [{ task_id: 'task1', unordered_items: [{ file_path: '/volume1/Fixture/example.txt', file_name: 'example.txt' }] }];
-      },
       file: api('file'), storage: api('storage'), task: api('task'), app: api('app'),
       docker: api('docker'), download: api('download'), ctl: api('ctl'), search: api('search'),
     },
@@ -141,4 +140,126 @@ test('direct SDK sessions can authenticate without opening a credential director
   assert.equal((await backend.run(identity, { device: 'nas' })).success, true);
   await backend.logout('nas');
   assert.equal((await backend.status('nas', false)).authenticated, false);
+});
+
+test('SDK 0.2.4 gateway status, sorted search helpers, GPU vendor and language lifecycle', async () => {
+  const calls = [];
+  const client = {
+    async ping() {
+      return { ok: true, endpoint: 'https://nas.example:9443', probe: 'status',
+        status: { connected: true, access_token_id: 'tok-narrow', permission_count: 4 } };
+    },
+    async gatewayStatus() {
+      calls.push('gatewayStatus');
+      return { connected: true, access_token_id: 'tok-unused', permission_count: 4 };
+    },
+    async capabilities() {
+      return { model: '', firmware: '', capabilities: { file: { read: 'supported' } } };
+    },
+    docker: {
+      async gpuCheck(vendor) {
+        calls.push(['gpuCheck', vendor]);
+        return { using_gpu: false };
+      },
+    },
+    search: {
+      async titleStream(request, timeoutMs) {
+        calls.push(['titleStream', request, timeoutMs]);
+        return [{ task_id: 'task-42', unordered_items: [{ file_path: '/volume1/Fixture/fallback.txt' }] }];
+      },
+      async results(taskId, options) {
+        calls.push(['results', taskId, options]);
+        return { ordered_items: [{ file_path: '/volume1/Fixture/example.txt', file_name: 'example.txt' }], total_count: 25 };
+      },
+      async remove(taskId) {
+        calls.push(['remove', taskId]);
+        return {};
+      },
+    },
+  };
+
+  const doctor = await dispatchSdkTool(client, catalog.get('nas_doctor'), { device: 'nas' });
+  assert.equal(doctor.probe, 'status');
+  assert.equal(Object.hasOwn(doctor, 'status'), false);
+  assert.equal(doctor.gateway.permission_count, 4);
+  assert.equal(doctor.gateway.access_token_id, '[REDACTED]');
+  assert.equal(doctor.capabilities.capabilities.file.read, 'supported');
+  assert.equal(calls.includes('gatewayStatus'), false);
+
+  const fullDoctor = await dispatchSdkTool({
+    ...client,
+    async ping() { return { ok: true, endpoint: 'https://nas.example:9443', probe: 'osIdentity', identity: { model: 'DXP4800' } }; },
+  }, catalog.get('nas_doctor'), { device: 'nas' });
+  assert.equal(fullDoctor.probe, 'osIdentity');
+  assert.equal(fullDoctor.gateway.access_token_id, '[REDACTED]');
+  assert.equal(calls.includes('gatewayStatus'), true);
+
+  const gpuTool = catalog.get('nas_docker_gpu_check');
+  await dispatchSdkTool(client, gpuTool, gpuTool.schema.parse({ device: 'nas', vendor: 'amd' }));
+  assert.deepEqual(calls.at(-1), ['gpuCheck', 'AMD']);
+
+  const searchTool = catalog.get('nas_search_title');
+  const found = await dispatchSdkTool(client, searchTool,
+    searchTool.schema.parse({ device: 'nas', path: '/volume1/Fixture', query: 'example', limit: 20 }));
+  assert.equal(found.data.task_removed, true);
+  assert.equal(found.data.next_offset, 1);
+  assert.equal(found.data.results.ordered_items[0].file_name, 'example.txt');
+  assert.deepEqual(calls.slice(-3), [
+    ['titleStream', { query: 'example', search_paths: ['/volume1/Fixture'], include_subdirectories: true, max_result_count: 20 }, 25_000],
+    ['results', 'task-42', { offset: 0, limit: 20, sortBy: ['name'], order: 'asc' }],
+    ['remove', 'task-42'],
+  ]);
+
+  const home = await mkdtemp(join(tmpdir(), 'ugreen-sdk-lang-'));
+  await chmod(home, 0o700);
+  const configs = [];
+  let releasePing;
+  const gate = new Promise(resolve => { releasePing = resolve; });
+  let pendingClosed = false;
+  const prevLang = process.env.UGREEN_NAS_LANG;
+  const backend = createSdkBackend(() => home, {
+    clientFactory(config) {
+      if (config.tls?.mode === 'tofu' && config.token.endsWith('badpin')) {
+        throw new OpenCLIError('pin store damaged', { code: 'tls_pin_unreadable' });
+      }
+      configs.push(config);
+      return {
+        async ping() {
+          if (config.token.endsWith('slow')) await gate;
+          return { ok: true, endpoint: config.endpoint, probe: 'osIdentity' };
+        },
+        close() {
+          if (config.token.endsWith('slow')) pendingClosed = true;
+        },
+        ctl: { async osIdentity() { return { model: config.language ?? 'default' }; } },
+      };
+    },
+  });
+  try {
+    await assert.rejects(
+      () => backend.login('nas', { host: 'https://nas.example:9443', token: 'ugpoa_v1.badpin', tlsMode: 'tofu' }),
+      error => error.code === 'tls',
+    );
+    await writeFile(join(home, 'sdk-credentials.json'),
+      JSON.stringify({ v: 1, endpoint: 'https://nas.example:9443', token: 'ugpoa_v1.legacy' }) + '\n', { mode: 0o600 });
+    delete process.env.UGREEN_NAS_LANG;
+    assert.equal((await backend.run(catalog.get('nas_ctl_os_identity'), { device: 'nas' })).model, 'default');
+    process.env.UGREEN_NAS_LANG = 'en';
+    assert.equal((await backend.run(catalog.get('nas_ctl_os_identity'), { device: 'nas' })).model, 'en-US');
+
+    await backend.login('nas', { host: 'https://nas.example:9443', token: 'ugpoa_v1.lang', language: 'zh-CN' });
+    assert.equal(configs.at(-1).language, 'zh-CN');
+    assert.equal((await backend.run(catalog.get('nas_ctl_os_identity'), { device: 'nas' })).model, 'zh-CN');
+    const inFlight = backend.login('nas', { host: 'https://nas.example:9443', token: 'ugpoa_v1.slow' });
+    backend.close();
+    releasePing();
+    await assert.rejects(inFlight);
+    assert.equal(pendingClosed, true);
+    await assert.rejects(() => backend.run(catalog.get('nas_ctl_os_identity'), { device: 'nas' }),
+      error => error.code === 'sdk_closed');
+  } finally {
+    if (prevLang === undefined) delete process.env.UGREEN_NAS_LANG;
+    else process.env.UGREEN_NAS_LANG = prevLang;
+    await rm(home, { recursive: true, force: true });
+  }
 });

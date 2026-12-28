@@ -36,6 +36,12 @@ test('canonical paths and typed builders reject path and option ambiguity', () =
   const args = tee.schema.parse({ device: 'nas', path: '/home/a/example', content: '--token=literal\n新行' });
   assert.deepEqual(tee.build(args), ['/home/a/example', '--mode=write']);
   assert.equal(tee.stdin(args), '--token=literal\n新行');
+  const search = catalog.get('nas_search_title');
+  assert.deepEqual(search.build(search.schema.parse({ device: 'nas', path: '/home/a/example', query: 'report', limit: 20 })),
+    ['report', '-R', '--stream-timeout=20', '--path=/home/a/example', '--limit=20']);
+  const gpu = catalog.get('nas_docker_gpu_check');
+  assert.deepEqual(gpu.build(gpu.schema.parse({ device: 'nas' })), ['--vendor=nvidia']);
+  assert.deepEqual(gpu.build(gpu.schema.parse({ device: 'nas', vendor: 'amd' })), ['--vendor=amd']);
   assert.ok(defaults.every(id => !catalog.get(id).mutation && !catalog.get(id).approval));
 });
 
@@ -53,11 +59,12 @@ test('client snippets, NAS host validation and credential redaction', () => {
   assert.throws(() => mcpUrl('https://user:pass@mcp.example.com/mcp'));
   const token = 'ugpoa_v1.TestTokenForUnitTest';
   const remote = loginCommand({ host: 'https://ug.link/qa-nas/', token });
-  assert.deepEqual(remote.args.slice(-2), ['--uglink-id', 'qa-nas']);
-  assert.deepEqual(remote.extra, { UNC_NAS_TOKEN: token });
-  const local = loginCommand({ host: 'https://192.168.1.4:9443', token });
-  assert.equal(local.extra.UNC_NAS_URL, 'https://192.168.1.4:9443');
-  assert.ok(!local.args.includes(token) && !remote.args.includes(token));
+  assert.deepEqual(remote.args.slice(-4), ['--uglink-id', 'qa-nas', '--token', token]);
+  assert.deepEqual(remote.extra, {});
+  const local = loginCommand({ host: 'https://192.168.1.4:9443', token, language: 'zh-CN' });
+  assert.deepEqual(local.args.slice(-4), ['--host', 'https://192.168.1.4:9443', '--token', token]);
+  assert.deepEqual(local.extra, { UNC_LANG: 'zh-CN', UGREEN_NAS_LANG: 'zh-CN' });
+  assert.deepEqual(redact(local.args).slice(-2), ['--token', '[REDACTED]']);
   for (const host of ['https://192.168.1.4:9443', 'https://ug.link/qa-nas', 'https://nas.example.com', 'https://[::1]:9443']) {
     assert.equal(credentials.safeParse({ host, token }).success, true, host);
   }
@@ -71,6 +78,7 @@ test('client snippets, NAS host validation and credential redaction', () => {
   assert.equal(redact('received ' + token), 'received [REDACTED]');
   assert.equal(errorFor({ stderr: '' }, { error: 'PermissionDenied (HTTP 403) [request_id=401abc]' }).code, 'nas_denied');
   assert.equal(errorFor({ stderr: '' }, { error: 'Unauthenticated (HTTP 401)' }).code, 'unauthenticated');
+  assert.equal(errorFor({ stderr: '' }, { error: 'app_not_available: Docker is unavailable (version_too_low)' }).code, 'compatibility');
   assert.equal(errorFor({ stderr: '' }, { error: 'Unexpected failure [request_id=403abc]' }).code, 'unc_failed');
 });
 
@@ -91,6 +99,11 @@ test('direct credentials accept native CLI settings without mixing credential pa
   assert.equal(directCredentials({ ...native, UGREEN_NAS_UGLINK_ID: 'test-nas/' }).success, false);
   assert.equal(directCredentials({ ...native, UNC_NAS_URL: host }).success, false);
   assert.deepEqual(directCredentials({ ...native, UNC_NAS_URL: host, UNC_NAS_TOKEN: token }).data, { host, token });
+  assert.deepEqual(directCredentials({ ...native, UGREEN_NAS_LANG: 'zh' }).data,
+    { host: 'https://ug.link/test-nas', token, language: 'zh-CN' });
+  assert.deepEqual(directCredentials({ UNC_NAS_URL: host, UNC_NAS_TOKEN: token, UNC_LANG: 'en_US.UTF-8' }).data,
+    { host, token, language: 'en-US' });
+  assert.equal(directCredentials({ ...native, UGREEN_NAS_LANG: 'fr-FR' }).success, false);
 });
 
 test('direct stdio reports missing settings and offers read-only tools when configured', async () => {

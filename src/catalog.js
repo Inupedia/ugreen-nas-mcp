@@ -100,7 +100,7 @@ for (const [name, label] of [['add', '添加文件标签'], ['delete', '移除�
 }
 add('search', 'search_title', '按文件名搜索授权目录并返回第一页 / Search by name within a permitted directory',
   'search title', { path: nasPath, query: text, limit },
-  a => fixed([a.query, '-R', '--stream-timeout=20'], { path: a.path, limit }), { ...paths, project: 'search' });
+  a => fixed([a.query, '-R', '--stream-timeout=20'], { path: a.path, limit: a.limit }), { ...paths, project: 'search' });
 
 for (const [command, label] of Object.entries({
   'taskmgr overview': '运行总览 / Runtime overview', 'taskmgr cpu': 'CPU 使用率与温度 / CPU load and temperature',
@@ -112,11 +112,13 @@ for (const [command, label] of Object.entries({
   'storage volume ls': '存储卷与容量 / Volumes and capacity', 'ctl user ls': '用户列表 / Local user list',
   'ctl group ls': '自建群组列表 / Custom group list', 'ctl os identity': '设备型号与系统版本 / Device and OS identity',
   'ctl os update-status': '系统更新状态 / OS update availability', 'download ls': '下载任务列表 / List download tasks',
-  'docker stats': '应用资源用量 / App resource usage', 'docker gpu-check': '独立显卡使用情况 / Discrete GPU usage',
+  'docker stats': '应用资源用量 / App resource usage',
 })) {
   const category = command.startsWith('docker ') ? 'Docker' : command.split(' ')[0];
   add(category, command.replaceAll(' ', '_').replaceAll('-', '_'), label, command);
 }
+add('Docker', 'docker_gpu_check', '独立显卡使用情况 / Discrete GPU usage', 'docker gpu-check',
+  { vendor: z.enum(['nvidia', 'amd', 'intel']).default('nvidia') }, a => ['--vendor=' + a.vendor]);
 add('storage', 'storage_disk_smart', '读取原始 SMART 诊断信息 / Read raw SMART data', 'storage disk smart', {}, undefined, sensitive);
 add('network', 'network_iface_ls', '查询网卡连接 / Inspect network interfaces', 'network iface ls',
   { interface: identifier.optional() }, a => a.interface ? [a.interface] : []);
